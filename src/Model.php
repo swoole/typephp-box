@@ -5,9 +5,11 @@
 enum ModuleId: string
 {
     case Overview = 'app_info';
+    case Logs = 'logs';
     case PhpVersions = 'php_list';
-    case Extensions = 'extension_list';
     case Fpm = 'fpm_status';
+    case Nginx = 'nginx_status';
+    case Extensions = 'extension_list';
     case PhpIni = 'phpini_get';
     case RuntimeLibs = 'runtime_libs';
     case Swoole = 'swoole_status';
@@ -16,9 +18,11 @@ enum ModuleId: string
     {
         return match ($this) {
             self::Overview => '概览',
+            self::Logs => '日志',
             self::PhpVersions => 'PHP 版本',
-            self::Extensions => 'PHP 扩展',
             self::Fpm => 'PHP-FPM',
+            self::Nginx => 'Nginx',
+            self::Extensions => 'PHP 扩展',
             self::PhpIni => 'php.ini',
             self::RuntimeLibs => 'libphp / libphpx',
             self::Swoole => 'Swoole',
@@ -27,14 +31,23 @@ enum ModuleId: string
 
     public function ready(): bool
     {
-        return $this === self::Overview || $this === self::PhpVersions;
+        return $this === self::Overview
+            || $this === self::PhpVersions
+            || $this === self::Extensions
+            || $this === self::PhpIni
+            || $this === self::RuntimeLibs
+            || $this === self::Swoole
+            || $this === self::Fpm
+            || $this === self::Nginx
+            || $this === self::Logs;
     }
 
     public function group(): string
     {
         return match ($this) {
-            self::Overview => '系统',
-            self::PhpVersions, self::Fpm => 'Language & Runtime',
+            self::Overview, self::Logs => '系统',
+            self::PhpVersions => 'Language & Runtime',
+            self::Fpm, self::Nginx => 'Service',
             self::Extensions, self::PhpIni => '扩展与配置',
             self::RuntimeLibs, self::Swoole => '运行时库',
         };
@@ -45,7 +58,7 @@ enum ModuleId: string
         return match ($this) {
             self::PhpVersions, self::Fpm, self::Swoole => 'php',
             self::Extensions, self::RuntimeLibs => 'extend',
-            self::Overview, self::PhpIni => 'config',
+            self::Overview, self::PhpIni, self::Logs, self::Nginx => 'config',
         };
     }
 }
@@ -86,7 +99,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 7> $order;
+    public std::array<ModuleId, 9> $order;
     public std::vector<string> $labels;
 
     public function __construct()

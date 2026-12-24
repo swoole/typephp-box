@@ -35,7 +35,7 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
         webview_eval(w, js.c_str());
-        if (++selftest_responses >= 4) {
+        if (++selftest_responses >= 15) {
             webview_quit(w);
         }
         return;
@@ -70,7 +70,19 @@ Int php_webview_open(String title, String html, Int width, Int height,
             "window.typephp.invoke('app_info',{})"
             ".then(function(){return window.typephp.invoke('php_list',{});})"
             ".then(function(){return window.typephp.invoke('extension_list',{});})"
-            ".then(function(){return window.typephp.invoke('php_detail',{});});});"
+            ".then(function(){return window.typephp.invoke('php_detail',{});})"
+            ".then(function(){return window.typephp.invoke('phpini_get',{});})"
+            ".then(function(){return window.typephp.invoke('phpini_set',"
+            "{file:'/tmp/typephp-flyenv-nonexistent.ini',key:'memory_limit',value:'256M'});})"
+            ".then(function(){return window.typephp.invoke('runtime_libs',{});})"
+            ".then(function(){return window.typephp.invoke('swoole_status',{});})"
+            ".then(function(){return window.typephp.invoke('fpm_status',{});})"
+            ".then(function(){return window.typephp.invoke('nginx_status',{});})"
+            ".then(function(){return window.typephp.invoke('extension_detail',{name:'swoole_loader'});})"
+            ".then(function(){return window.typephp.invoke('fpm_stop',{});})"
+            ".then(function(){return window.typephp.invoke('logs',{});})"
+            ".then(function(){return window.typephp.invoke('logs',{path:'/opt/php-8.4'});})"
+            ".then(function(){return window.typephp.invoke('logs',{category:'nginx'});});});"
             "</script></body></html>");
     } else {
         webview_set_html(w, html.data());

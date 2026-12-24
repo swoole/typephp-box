@@ -2,7 +2,35 @@
   var current = 'php_list';
   var selectedPath = '';
   var installs = [];
+  var iniData = null;
+  var iniFilter = '';
+  var iniEditing = '';
+  var logSource = '';
+  var logCategory = '';
+  var logLines = 200;
   var panel = document.getElementById('panel');
+  var themeToggle = document.getElementById('theme-toggle');
+  var THEME_KEY = 'typephp-flyenv-theme';
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    if (themeToggle) themeToggle.textContent = theme === 'light' ? '暗黑' : '明亮';
+    try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+  }
+
+  function initTheme() {
+    var saved = 'dark';
+    try { saved = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
+    applyTheme(saved === 'light' ? 'light' : 'dark');
+  }
+
+  if (themeToggle) {
+    themeToggle.addEventListener('click', function () {
+      var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      applyTheme(cur === 'light' ? 'dark' : 'light');
+    });
+  }
+  initTheme();
   var title = document.getElementById('title');
   var nav = document.getElementById('nav');
   var selector = document.getElementById('install-select');
@@ -69,7 +97,7 @@
     var rows = items.map(function (it) {
       var on = it.state === 'enabled';
       return '<tr>' +
-        '<td><strong>' + esc(it.name) + '</strong></td>' +
+        '<td><button class="link-btn" data-ext-detail="' + esc(it.name) + '"><strong>' + esc(it.name) + '</strong></button></td>' +
         '<td>' + badge(on, on ? 'Enabled' : 'Disabled', on ? 'on' : 'info') + '</td>' +
         '<td>' + (it.zend ? 'zend_extension' : 'extension') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source || '-') + '</td>' +
@@ -82,6 +110,17 @@
       '<table><thead><tr>' +
       '<th>Extension</th><th>State</th><th>Directive</th><th>Source</th><th>Action</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderExtensionDetail(data) {
+    var rows = Object.keys(data.details || {}).map(function (k) {
+      return '<tr><th>' + esc(k) + '</th><td>' + esc(data.details[k]) + '</td></tr>';
+    }).join('');
+    return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+      ' · <strong>' + esc(data.name) + '</strong> · php --ri ' + esc(data.name) +
+      ' <button class="mini-btn" data-ext-back="1">返回扩展列表</button></div>' +
+      (rows ? '<table class="detail">' + rows + '</table>' : '') +
+      '<pre class="raw-output">' + esc(data.raw || '(no output)') + '</pre>';
   }
 
   function renderDetail(data) {
@@ -100,17 +139,210 @@
     return '<table class="detail">' + rows + '</table>';
   }
 
+  function renderPhpIni(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var items = (data.items || []).filter(function (it) {
+      if (!iniFilter) return true;
+      var needle = iniFilter.toLowerCase();
+      return it.key.toLowerCase().indexOf(needle) >= 0 || String(it.value).toLowerCase().indexOf(needle) >= 0;
+    }).sort(function (a, b) {
+      return a.key.localeCompare(b.key);
+    });
+    var rows = items.map(function (it) {
+      var editing = iniEditing === it.key;
+      var valueCell = editing
+        ? '<input class="ini-input" data-ini-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
+        : '<code>' + esc(it.value) + '</code>';
+      var actionCell = editing
+        ? '<button class="mini-btn" data-ini-save="' + esc(it.key) + '">Save</button> ' +
+          '<button class="mini-btn" data-ini-cancel="1">Cancel</button>'
+        : '<button class="mini-btn" data-ini-edit="' + esc(it.key) + '">Edit</button>';
+      return '<tr data-source="' + esc(it.source || '') + '">' +
+        '<td><strong>' + esc(it.key) + '</strong></td>' +
+        '<td>' + valueCell + '</td>' +
+        '<td>' + badge(it.active, it.active ? 'Active' : 'Commented', it.active ? 'on' : 'info') + '</td>' +
+        '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
+        '<td class="action">' + actionCell + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+      ' · ' + items.length + ' 项配置 · php.ini: ' + esc(data.ini_path || '-') +
+      ' <input class="ini-search" data-ini-search="1" placeholder="筛选配置项…" value="' + esc(iniFilter) + '"></div>' +
+      '<table><thead><tr>' +
+      '<th>Directive</th><th>Value</th><th>State</th><th>Source</th><th>Action</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderRuntimeLibs(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var items = (data.items || []).slice().sort(function (a, b) {
+      return a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) || a.path.localeCompare(b.path);
+    });
+    var rows = items.map(function (it) {
+      var badges = badge(it.kind === 'phpx', 'libphpx', 'info') +
+                   badge(it.kind === 'php', 'libphp') +
+                   badge(it.current, 'current', 'on');
+      return '<tr>' +
+        '<td><strong>' + esc(it.name) + '</strong><br>' + badges + '</td>' +
+        '<td>' + esc(it.version || '-') + '</td>' +
+        '<td class="num">' + Math.round(it.size / 1024) + ' KB</td>' +
+        '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
+        '<td>' + esc(it.source) + '</td>' +
+        '</tr>';
+    }).join('');
+    return '<div class="summary">发现 ' + items.length + ' 个运行时库 · PHP ' + esc(data.php_version || '') +
+      ' · PHPX_HOME: ' + esc(data.phpx_home || '-') +
+      ' · LD_LIBRARY_PATH: ' + esc(data.ld_library_path || '-') + '</div>' +
+      '<table><thead><tr>' +
+      '<th>Library</th><th>Version</th><th>Size</th><th>Path</th><th>Source</th>' +
+      '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function renderSwoole(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+      ' · Swoole ' + esc(data.swoole_version || (data.enabled ? 'unknown' : 'not enabled')) +
+      ' · ' + badge(data.enabled, data.enabled ? 'Enabled' : 'Disabled', data.enabled ? 'on' : 'info') +
+      ' · 当前进程: ' + (data.current_loaded ? '已加载' : '未加载') +
+      ' · ' + esc(data.so_path || '-') + '</div>';
+    var detailRows = Object.keys(data.details || {}).map(function (k) {
+      return '<tr><th>' + esc(k) + '</th><td>' + esc(data.details[k]) + '</td></tr>';
+    }).join('');
+    var installRows = (data.installs || []).map(function (it) {
+      return '<tr>' +
+        '<td><strong>' + esc(it.name) + '</strong></td>' +
+        '<td>' + esc(it.version) + '</td>' +
+        '<td>' + badge(it.enabled, it.enabled ? 'Enabled' : 'Disabled', it.enabled ? 'on' : 'info') + '</td>' +
+        '<td class="path" title="' + esc(it.so_path || '') + '">' + esc(it.so_path || '-') + '</td>' +
+        '</tr>';
+    }).join('');
+    return summary +
+      (detailRows ? '<table class="detail">' + detailRows + '</table>' : '') +
+      '<div class="summary">各安装的 Swoole 扩展</div>' +
+      '<table><thead><tr><th>Install</th><th>PHP</th><th>State</th><th>swoole.so</th></tr></thead><tbody>' +
+      installRows + '</tbody></table>';
+  }
+
+  function renderFpm(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var controls = data.fpm_binary
+      ? (data.running
+          ? '<button class="mini-btn" data-fpm-stop="1">Stop</button>'
+          : '<button class="mini-btn" data-fpm-start="1">Start</button>')
+      : '';
+    var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+      ' · ' + badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
+      (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
+      ' · ' + esc(data.fpm_binary || 'no php-fpm binary') +
+      (controls ? ' ' + controls : '') +
+      ' <button class="mini-btn" data-open-logs="fpm">查看 FPM 日志</button></div>';
+    var fields = [
+      ['FPM Binary', data.fpm_binary], ['php-fpm.conf', data.conf_path],
+      ['Pool Conf', data.pool_conf_path], ['Running', data.running ? 'yes' : 'no'],
+      ['Master PID', data.master_pid], ['Master Command', data.master_cmd],
+      ['Config Test', data.config_test]
+    ];
+    var detailRows = fields.map(function (f) {
+      return '<tr><th>' + esc(f[0]) + '</th><td>' +
+        esc(String(f[1] === undefined || f[1] === null || f[1] === '' ? '-' : f[1])) + '</td></tr>';
+    }).join('');
+    var installRows = (data.installs || []).filter(function (it) { return it.fpm_binary; }).map(function (it) {
+      return '<tr>' +
+        '<td><strong>' + esc(it.name) + '</strong></td>' +
+        '<td>' + esc(it.version) + '</td>' +
+        '<td>' + badge(it.running, it.running ? 'Running' : 'Stopped', it.running ? 'on' : 'info') + '</td>' +
+        '<td>' + (it.master_pid || '-') + '</td>' +
+        '<td class="path" title="' + esc(it.fpm_binary) + '">' + esc(it.fpm_binary) + '</td>' +
+        '</tr>';
+    }).join('');
+    return summary + '<table class="detail">' + detailRows + '</table>' +
+      '<div class="summary">带 php-fpm 的安装 · 启停仅作用于当前选中安装对应的 master 进程</div>' +
+      '<table><thead><tr><th>Install</th><th>PHP</th><th>State</th><th>Master PID</th><th>Binary</th></tr></thead><tbody>' +
+      installRows + '</tbody></table>';
+  }
+
+  function renderNginx(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var summary = '<div class="summary">Nginx · ' +
+      badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
+      (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
+      ' <button class="mini-btn" data-open-logs="nginx">查看 Nginx 日志</button></div>';
+    var fields = [
+      ['Binary', data.binary], ['nginx.conf', data.conf_path],
+      ['Running', data.running ? 'yes' : 'no'],
+      ['Master PID', data.master_pid], ['Master Command', data.master_cmd],
+      ['Config Test', data.config_test]
+    ];
+    var rows = fields.map(function (f) {
+      return '<tr><th>' + esc(f[0]) + '</th><td>' +
+        esc(String(f[1] === undefined || f[1] === null || f[1] === '' ? '-' : f[1])) + '</td></tr>';
+    }).join('');
+    return summary + '<table class="detail">' + rows + '</table>' +
+      '<div class="summary">Nginx 与 PHP-FPM 同属 Service · error / access log 可在 Logs 查看</div>';
+  }
+
+  function renderLogs(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var cats = [['', '全部'], ['nginx', 'Nginx'], ['fpm', 'PHP-FPM'], ['php', 'PHP']];
+    var catBtns = cats.map(function (c) {
+      return '<button class="mini-btn log-cat' + (logCategory === c[0] ? ' active' : '') +
+        '" data-log-cat="' + c[0] + '">' + c[1] + '</button>';
+    }).join(' ');
+    var sources = (data.sources || []).filter(function (it) {
+      return !logCategory || it.category === logCategory;
+    });
+    var sourceBtns = sources.map(function (it) {
+      var active = it.path === data.selected;
+      return '<button class="log-source' + (active ? ' active' : '') + '" data-log-source="' + esc(it.path) + '">' +
+        '<strong>' + esc(it.label) + '</strong>' +
+        '<span class="log-cat-tag">' + esc(String(it.category || 'php').toUpperCase()) + '</span>' +
+        (it.exists ? '' : ' <span class="log-missing">missing</span>') +
+        '<span class="log-path" title="' + esc(it.path) + '">' + esc(it.path) + '</span></button>';
+    }).join('') || '<span class="log-missing">未发现日志文件</span>';
+    var linesOpts = [100, 200, 500, 1000].map(function (n) {
+      return '<option value="' + n + '"' + (Number(data.lines) === n ? ' selected' : '') + '>' + n + ' 行</option>';
+    }).join('');
+    var nginxInfo = data.nginx
+      ? ' · Nginx ' + (data.nginx.running ? 'Running' : 'Stopped') +
+        (data.nginx.conf_path ? ' (' + esc(data.nginx.conf_path) + ')' : '')
+      : '';
+    return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') + nginxInfo +
+      ' · 当前: ' + esc(data.selected || '无') +
+      ' <select class="log-lines" data-log-lines="1">' + linesOpts + '</select>' +
+      ' <button class="mini-btn" data-log-refresh="1">刷新</button>' +
+      ' <span style="margin-left:10px">' + catBtns + '</span></div>' +
+      '<div class="log-toolbar">' + sourceBtns + '</div>' +
+      '<pre class="log-output">' + esc(data.content || '(空日志或未找到文件)') + '</pre>';
+  }
+
+  function cmdPayload(cmd) {
+    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status'].indexOf(cmd) >= 0 ? {} : payload();
+    if (cmd === 'logs') {
+      if (logSource) p.source = logSource;
+      if (logCategory) p.category = logCategory;
+      p.lines = logLines;
+    }
+    return p;
+  }
+
   function render(data) {
+    iniData = data;
     if (current === 'php_list') panel.innerHTML = renderPhpList(data);
     else if (current === 'extension_list') panel.innerHTML = renderExtensions(data);
     else if (current === 'php_detail') panel.innerHTML = renderDetail(data);
+    else if (current === 'nginx_status') panel.innerHTML = renderNginx(data);
+    else if (current === 'phpini_get') panel.innerHTML = renderPhpIni(data);
+    else if (current === 'runtime_libs') panel.innerHTML = renderRuntimeLibs(data);
+    else if (current === 'swoole_status') panel.innerHTML = renderSwoole(data);
+    else if (current === 'fpm_status') panel.innerHTML = renderFpm(data);
+    else if (current === 'logs') panel.innerHTML = renderLogs(data);
     else panel.textContent = JSON.stringify(data, null, 2);
   }
 
   function load(cmd) {
     current = cmd;
     panel.textContent = '正在加载…';
-    invoke(cmd, ['php_list', 'app_info'].indexOf(cmd) >= 0 ? {} : payload())
+    invoke(cmd, cmdPayload(cmd))
       .then(function (data) {
         if (data && data.version) {
           document.getElementById('app-version').textContent = 'TypePHP FlyEnv v' + data.version;
@@ -145,11 +377,125 @@
   if (selector) {
     selector.addEventListener('change', function () {
       selectedPath = selector.value;
+      logSource = '';
       if (current !== 'php_list' && current !== 'app_info') load(current);
     });
   }
 
+  panel.addEventListener('input', function (e) {
+    if (e.target.matches('input[data-ini-search]')) {
+      iniFilter = e.target.value;
+      var caret = e.target.selectionStart;
+      if (iniData) renderPhpIni(iniData);
+      var box = panel.querySelector('input[data-ini-search]');
+      if (box) {
+        box.focus();
+        box.setSelectionRange(caret, caret);
+      }
+    }
+  });
+
+  panel.addEventListener('change', function (e) {
+    if (e.target.matches('select[data-log-lines]')) {
+      logLines = parseInt(e.target.value, 10) || 200;
+      load('logs');
+    }
+  });
+
   panel.addEventListener('click', function (e) {
+    var logCat = e.target.closest('button[data-log-cat]');
+    if (logCat) {
+      logCategory = logCat.getAttribute('data-log-cat');
+      logSource = '';
+      load('logs');
+      return;
+    }
+    var openLogs = e.target.closest('button[data-open-logs]');
+    if (openLogs) {
+      logCategory = openLogs.getAttribute('data-open-logs');
+      logSource = '';
+      select('logs', '日志');
+      return;
+    }
+    var logBtn = e.target.closest('button[data-log-source]');
+    if (logBtn) {
+      logSource = logBtn.getAttribute('data-log-source');
+      load('logs');
+      return;
+    }
+    if (e.target.closest('button[data-log-refresh]')) {
+      load('logs');
+      return;
+    }
+    var extDetail = e.target.closest('button[data-ext-detail]');
+    if (extDetail) {
+      var extName = extDetail.getAttribute('data-ext-detail');
+      var dp = payload();
+      dp.name = extName;
+      extDetail.disabled = true;
+      invoke('extension_detail', dp).then(function (res) {
+        if (res.ok) renderExtensionDetail(res);
+        else panel.textContent = '错误: ' + (res.error || 'detail failed');
+      }, function (err) {
+        panel.textContent = '错误: ' + err.message;
+      });
+      return;
+    }
+    if (e.target.closest('button[data-ext-back]')) {
+      load('extension_list');
+      return;
+    }
+    var fpmBtn = e.target.closest('button[data-fpm-start], button[data-fpm-stop]');
+    if (fpmBtn) {
+      var isStart = fpmBtn.hasAttribute('data-fpm-start');
+      fpmBtn.disabled = true;
+      invoke(isStart ? 'fpm_start' : 'fpm_stop', payload()).then(function (res) {
+        if (res.ok) {
+          load('fpm_status');
+        } else {
+          panel.textContent = '错误: ' + (res.error || 'fpm control failed') +
+            (res.output ? '\n' + res.output : '');
+        }
+      }, function (err) {
+        panel.textContent = '错误: ' + err.message;
+      });
+      return;
+    }
+    var edit = e.target.closest('button[data-ini-edit]');
+    if (edit) {
+      iniEditing = edit.getAttribute('data-ini-edit');
+      if (iniData) renderPhpIni(iniData);
+      var input = panel.querySelector('input[data-ini-input]');
+      if (input) input.focus();
+      return;
+    }
+    if (e.target.closest('button[data-ini-cancel]')) {
+      iniEditing = '';
+      if (iniData) renderPhpIni(iniData);
+      return;
+    }
+    var save = e.target.closest('button[data-ini-save]');
+    if (save) {
+      var key = save.getAttribute('data-ini-save');
+      var row = save.closest('tr');
+      var inputEl = panel.querySelector('input[data-ini-input]');
+      var p = payload();
+      p.file = row ? row.getAttribute('data-source') : '';
+      p.key = key;
+      p.value = inputEl ? inputEl.value : '';
+      save.disabled = true;
+      invoke('phpini_set', p).then(function (res) {
+        iniEditing = '';
+        if (res.ok) {
+          renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
+        } else {
+          panel.textContent = '错误: ' + (res.error || 'update failed');
+        }
+      }, function (err) {
+        panel.textContent = '错误: ' + err.message;
+      });
+      return;
+    }
     var toggle = e.target.closest('button[data-ext]');
     if (toggle) {
       var name = toggle.getAttribute('data-ext');

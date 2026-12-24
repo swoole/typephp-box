@@ -4,7 +4,9 @@ function typephp_icon_data_uri(string $name): string
 {
     $ext = $name === 'logo' ? 'png' : 'svg';
     $mime = $name === 'logo' ? 'image/png' : 'image/svg+xml';
-    $file = __DIR__ . '/../ui/assets/' . $name . '.' . $ext;
+    $aliases = ['refresh' => 'icon_refresh', 'more' => 'more1'];
+    $base = $aliases[$name] ?? $name;
+    $file = __DIR__ . '/../ui/assets/' . $base . '.' . $ext;
     $data = (string)file_get_contents($file);
     return 'data:' . $mime . ';base64,' . base64_encode($data);
 }

@@ -20,11 +20,16 @@
   <header class="topbar">
     <div class="tabs">
       <button class="tab active" data-cmd="php_list">Version</button>
-      <button class="tab" data-cmd="fpm_status">Service</button>
+      <button class="tab" data-cmd="fpm_status">FPM</button>
+      <button class="tab" data-cmd="nginx_status">Nginx</button>
       <button class="tab" data-cmd="extension_list">Extensions</button>
       <button class="tab" data-cmd="phpini_get">php.ini</button>
+      <button class="tab" data-cmd="logs">Logs</button>
     </div>
-    <div class="header-right" id="header-icons"><!--ICON:refresh--></div>
+    <div class="header-right">
+      <button class="theme-toggle" id="theme-toggle" title="切换明亮/暗黑主题">明亮</button>
+      <span id="header-icons"><!--ICON:refresh--></span>
+    </div>
   </header>
   <section class="card">
     <div class="card-head">
