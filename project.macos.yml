@@ -1,0 +1,25 @@
+name: typephp-flyenv
+version: 0.1.0
+mode: bin
+cxx-std: c++17
+
+sources:
+  - src
+  - cpp
+
+embedded-files:
+  - ui
+
+# macOS / WKWebView (AppKit). No third-party GUI dependencies.
+# Build on macOS with Xcode Command Line Tools installed:
+#   tpc project.macos.yml --job 1
+# Run with the same 35-step IPC self-test used on Linux:
+#   TYPEPHP_WEBVIEW_SELFTEST=1 ./typephp-flyenv
+cxx-flags:
+  - -Wall
+  - -pthread
+
+ld-flags:
+  - -framework AppKit
+  - -framework WebKit
+  - -framework Foundation

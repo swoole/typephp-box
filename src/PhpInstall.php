@@ -7,6 +7,7 @@ enum PhpSource: string
     case Opt = 'opt';
     case PhpBrew = 'phpbrew';
     case TypePhp = 'typephp';
+    case Brew = 'brew';
 
     public function label(): string
     {
@@ -14,6 +15,7 @@ enum PhpSource: string
             self::Opt => '/opt',
             self::PhpBrew => 'phpbrew',
             self::TypePhp => 'typephp',
+            self::Brew => 'Homebrew',
         };
     }
 }
@@ -68,6 +70,10 @@ function typephp_scan_php_roots(): std::vector<string>
         $roots[] = $home . '/.phpbrew/php';
         $roots[] = $home . '/.typephp';
     }
+    if (typephp_is_macos()) {
+        $roots[] = '/opt/homebrew/Cellar';
+        $roots[] = '/usr/local/Cellar';
+    }
     return $roots;
 }
 
@@ -78,6 +84,10 @@ function typephp_php_source(string $path): PhpSource
     }
     if (strpos($path, '/.typephp/') !== false) {
         return PhpSource::TypePhp;
+    }
+    if (typephp_is_macos()
+        && (strpos($path, '/Cellar/php') !== false || strpos($path, '/opt/php') !== false)) {
+        return PhpSource::Brew;
     }
     return PhpSource::Opt;
 }
@@ -169,7 +179,10 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
 function typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void
 {
     foreach (typephp_scan_php_roots() as $root) {
-        $dirs = glob($root . '/php-*');
+        $pattern = typephp_is_macos() && strpos($root, '/Cellar') !== false
+            ? $root . '/php-*/*'
+            : $root . '/php-*';
+        $dirs = glob($pattern);
         if (!is_array($dirs)) {
             continue;
         }

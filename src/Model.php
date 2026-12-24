@@ -21,6 +21,18 @@ enum ModuleId: string
 
     public function label(): string
     {
+        if (typephp_is_macos()) {
+            return match ($this) {
+                self::Systemd => 'launchd 服务',
+                self::Apt => 'Homebrew 包管理',
+                default => $this->desktopLabel(),
+            };
+        }
+        return $this->desktopLabel();
+    }
+
+    private function desktopLabel(): string
+    {
         return match ($this) {
             self::Overview => '概览',
             self::Logs => '日志',

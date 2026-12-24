@@ -260,6 +260,12 @@ function typephp_cmd_nginx_status(array $payload): array
 /** Fixed-size description table for all navigation modules. */
 function typephp_module_descriptions(): std::array<string, 14>
 {
+    $serviceDesc = typephp_is_macos()
+        ? 'launchd 服务只读列表'
+        : 'Systemd Service 状态与启停';
+    $packageDesc = typephp_is_macos()
+        ? 'Homebrew Formula 安装/升级/卸载'
+        : 'apt 软件包与可升级项管理';
     return std::array<string, 14>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
@@ -272,8 +278,8 @@ function typephp_module_descriptions(): std::array<string, 14>
         'libphp.so / libphpx.so 探测与版本管理',
         'Swoole 扩展与运行状态',
         'Docker 容器与镜像管理',
-        'Systemd Service 状态与启停',
-        'apt 软件包与可升级项管理',
+        $serviceDesc,
+        $packageDesc,
         '数据库客户端、服务状态与 Redis / SQLite 管理',
     ]);
 }

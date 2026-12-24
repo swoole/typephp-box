@@ -182,6 +182,12 @@ function typephp_scan_nginx_log_sources(
     typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/var/log/nginx/access.log');
     typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/usr/local/nginx/logs/error.log');
     typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/usr/local/nginx/logs/access.log');
+    if (typephp_is_macos()) {
+        typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/opt/homebrew/var/log/nginx/error.log');
+        typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/opt/homebrew/var/log/nginx/access.log');
+        typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/usr/local/var/log/nginx/error.log');
+        typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/usr/local/var/log/nginx/access.log');
+    }
 }
 
 /** Read the last N lines of a discovered log file. */

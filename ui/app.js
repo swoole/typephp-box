@@ -613,21 +613,24 @@
         String(it.description || '').toLowerCase().indexOf(needle) >= 0;
     });
     var shown = items.slice(0, 200);
+    var isLaunchd = data.manager === 'launchd';
     var summary = '<div class="summary">' +
-      badge(data.available, data.available ? 'Systemd' : 'systemctl 不可用', data.available ? 'on' : 'info') +
+      badge(data.available, isLaunchd ? 'launchd 只读' : (data.available ? 'Systemd' : 'systemctl 不可用'), data.available ? 'on' : 'info') +
       ' · 系统服务 ' + (counts.total || 0) + '（运行 ' + (counts.running || 0) + '，失败 ' + (counts.failed || 0) + '）' +
       ' · 用户服务 ' + (counts.user || 0) +
-      (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>') +
+      (isLaunchd
+        ? ' · <span class="log-missing">macOS 使用 launchd，仅展示当前服务列表</span>'
+        : (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>')) +
       ' ' + btn('host', 'System', ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
       ' ' + btn('tool', 'User', ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '') +
       ' <input class="ini-search" data-systemd-search="1" placeholder="筛选服务…" value="' + esc(systemdFilter) + '"></div>';
     var rows = shown.map(function (it) {
       var active = it.sub === 'running' || it.active === 'active';
       var unitAttrs = ' data-unit="' + esc(it.unit) + '" data-scope="' + esc(it.scope) + '"';
-      var ctl = (active
+      var ctl = isLaunchd ? '' : ((active
         ? btn('stop', 'Stop', ' data-service-ctrl="stop"' + unitAttrs) + ' '
         : btn('play', 'Start', ' data-service-ctrl="start"' + unitAttrs) + ' ') +
-        btn('icon_refresh', 'Restart', ' data-service-ctrl="restart"' + unitAttrs);
+        btn('icon_refresh', 'Restart', ' data-service-ctrl="restart"' + unitAttrs));
       return '<tr><td><strong>' + esc(it.unit) + '</strong></td>' +
         '<td>' + badge(active, esc(it.active + ' / ' + it.sub), active ? 'on' : 'info') + '</td>' +
         '<td>' + esc(it.load) + '</td>' +
@@ -642,11 +645,14 @@
   function renderApt(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     aptData = data;
+    var isBrew = data.manager === 'brew';
     var tabs = '<div class="summary">' +
-      badge(data.available, data.available ? 'apt 可用' : 'apt 不可用', data.available ? 'on' : 'info') +
+      badge(data.available, isBrew
+        ? (data.available ? 'Homebrew 可用' : 'brew 不可用')
+        : (data.available ? 'apt 可用' : 'apt 不可用'), data.available ? 'on' : 'info') +
       ' · 已安装 ' + (data.installed_total || 0) + '（列表 ' + (data.packages || []).length + '）' +
       ' · 可升级 ' + (data.upgradable || []).length +
-      (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
+      (isBrew || data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
       ' ' + btn('module-icon', '已安装', ' data-apt-view="installed"', aptView === 'installed' ? 'active' : '') +
       ' ' + btn('Download', '可升级', ' data-apt-view="upgradable"', aptView === 'upgradable' ? 'active' : '') +
       ' ' + btn('tool', '搜索', ' data-apt-view="search"', aptView === 'search' ? 'active' : '') + '</div>';
@@ -658,8 +664,8 @@
           '<td>' + btn('Download', 'Upgrade', ' data-apt-ctrl="install" data-package="' + esc(it.name) + '"') + '</td></tr>';
       }).join('') || '<tr><td colspan="4">无可升级包（如列表为空请先更新索引）</td></tr>';
       return tabs + '<div class="summary">' +
-        btn('icon_refresh', 'apt update', ' data-apt-ctrl="update"') + ' ' +
-        btn('Download', 'apt upgrade -y', ' data-apt-ctrl="upgrade"') + '</div>' +
+        btn('icon_refresh', isBrew ? 'brew update' : 'apt update', ' data-apt-ctrl="update"') + ' ' +
+        btn('Download', isBrew ? 'brew upgrade' : 'apt upgrade -y', ' data-apt-ctrl="upgrade"') + '</div>' +
         '<table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Action</th></tr></thead><tbody>' +
         upRows + '</tbody></table>';
     }

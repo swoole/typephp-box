@@ -44,6 +44,20 @@ function typephp_nginx_directive(string $line, string &$key, string &$value): bo
 
 function typephp_scan_nginx_processes(std::map<string, int> $masters): void
 {
+    if (typephp_is_macos()) {
+        $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
+        foreach ($lines as $line) {
+            $fields = typephp_split_fields($line);
+            if (count($fields) < 3 || preg_match('/^[0-9]+$/D', $fields[0]) !== 1) {
+                continue;
+            }
+            $cmd = typephp_fields_tail($fields, 1);
+            if (strpos($cmd, 'nginx: master process') !== false) {
+                $masters[$cmd] = (int)$fields[0];
+            }
+        }
+        return;
+    }
     $dirs = glob('/proc/[0-9]*');
     if (!is_array($dirs)) {
         return;
@@ -68,6 +82,8 @@ function typephp_probe_nginx(std::map<string, int> $masters, bool $withDetails):
         '/usr/local/nginx/sbin/nginx',
         '/usr/local/sbin/nginx',
         '/opt/nginx/sbin/nginx',
+        '/opt/homebrew/bin/nginx',
+        '/usr/local/bin/nginx',
     ];
     foreach ($binCandidates as $bin) {
         if (is_file($bin)) {
@@ -79,6 +95,8 @@ function typephp_probe_nginx(std::map<string, int> $masters, bool $withDetails):
         '/etc/nginx/nginx.conf',
         '/usr/local/nginx/conf/nginx.conf',
         '/opt/nginx/conf/nginx.conf',
+        '/opt/homebrew/etc/nginx/nginx.conf',
+        '/usr/local/etc/nginx/nginx.conf',
     ];
     foreach ($masters as $cmd => $pid) {
         $status->running = true;

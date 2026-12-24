@@ -33,6 +33,20 @@ final class FpmStatus
 
 function typephp_scan_fpm_processes(std::map<string, int> $masters): void
 {
+    if (typephp_is_macos()) {
+        $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
+        foreach ($lines as $line) {
+            $fields = typephp_split_fields($line);
+            if (count($fields) < 3 || preg_match('/^[0-9]+$/D', $fields[0]) !== 1) {
+                continue;
+            }
+            $cmd = typephp_fields_tail($fields, 1);
+            if (strpos($cmd, 'php-fpm: master process') !== false) {
+                $masters[$cmd] = (int)$fields[0];
+            }
+        }
+        return;
+    }
     $dirs = glob('/proc/[0-9]*');
     if (!is_array($dirs)) {
         return;

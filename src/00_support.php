@@ -92,14 +92,14 @@ function typephp_is_root(): bool
     return trim((string)shell_exec('id -u 2>/dev/null')) === '0';
 }
 
-/** Non-interactive sudo check: never let a password prompt block the GTK loop. */
+/** Non-interactive sudo check: never let a password prompt block the GUI loop. */
 function typephp_has_sudo(): bool
 {
     $cached = typephp_cache_get('sudo_available', 60);
     if (count($cached) > 0) {
         return isset($cached['ok']) && $cached['ok'] === true;
     }
-    $ok = typephp_is_root() || trim((string)shell_exec('timeout 3s sudo -n true 2>&1')) === '';
+    $ok = typephp_is_root() || trim((string)shell_exec(typephp_timeout_cmd('3s') . 'sudo -n true 2>&1')) === '';
     typephp_cache_set('sudo_available', ['ok' => $ok]);
     return $ok;
 }
