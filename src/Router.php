@@ -22,6 +22,11 @@ function typephp_dispatch(string $request_json): string
             }
             return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['theme' => $theme]]);
         }
+        if ($cmd === 'selection_set') {
+            $path = isset($payload['path']) ? (string)$payload['path'] : '';
+            $ok = typephp_save_install_path($path);
+            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
+        }
         $module = ModuleId::tryFrom($cmd);
         if ($module !== null) {
             // Native enum stays inside AOT code; only its value crosses the JSON boundary.

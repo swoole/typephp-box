@@ -35,7 +35,7 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
         webview_eval(w, js.c_str());
-        if (++selftest_responses >= 16) {
+        if (++selftest_responses >= 19) {
             webview_quit(w);
         }
         return;
@@ -78,12 +78,15 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(){return window.typephp.invoke('swoole_status',{});})"
             ".then(function(){return window.typephp.invoke('fpm_status',{});})"
             ".then(function(){return window.typephp.invoke('nginx_status',{});})"
+            ".then(function(){return window.typephp.invoke('runtimes',{});})"
+            ".then(function(){return window.typephp.invoke('fpm_config_set',{file:'/tmp/typephp-flyenv-nonexistent.conf',key:'pm.max_children',value:'5'});})"
             ".then(function(){return window.typephp.invoke('extension_detail',{name:'swoole_loader'});})"
             ".then(function(){return window.typephp.invoke('fpm_stop',{});})"
             ".then(function(){return window.typephp.invoke('logs',{});})"
             ".then(function(){return window.typephp.invoke('logs',{path:'/opt/php-8.4'});})"
             ".then(function(){return window.typephp.invoke('logs',{category:'nginx'});})"
-            ".then(function(){return window.typephp.invoke('logs',{source:'/var/log/nginx/error.log.1',lines:50});});});"
+            ".then(function(){return window.typephp.invoke('logs',{source:'/var/log/nginx/error.log.1',lines:50});})"
+            ".then(function(){return window.typephp.invoke('fpm_status',{path:'/opt/php-8.4'});});});"
             "</script></body></html>");
     } else {
         webview_set_html(w, html.data());

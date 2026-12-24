@@ -7,6 +7,7 @@ function typephp_route(ModuleId $id, array $payload): array
     return match ($id) {
         ModuleId::Overview => typephp_cmd_overview(),
         ModuleId::PhpVersions => typephp_cmd_php_list(),
+        ModuleId::Runtimes => typephp_cmd_languages(),
         ModuleId::Extensions => typephp_cmd_extension_list($payload),
         ModuleId::Fpm => typephp_cmd_fpm_status($payload),
         ModuleId::PhpIni => typephp_cmd_php_ini($payload),
@@ -53,6 +54,9 @@ function typephp_cmd_overview(): array
     $info['fpm_installs'] = $fpmInstalls;
     $info['nginx'] = typephp_cmd_nginx_status();
     $info['log_sources'] = count($logs['sources'] ?? []);
+    $info['saved_install'] = typephp_saved_install_path();
+    $info['system'] = typephp_cmd_system_info();
+    $info['languages'] = typephp_cmd_languages();
     return $info;
 }
 
@@ -195,6 +199,18 @@ function typephp_cmd_fpm_status(array $payload): array
     }
     $result = $status->toPayload();
     $result['installs'] = $all;
+    $configEntries = std::vector<FpmConfigEntry>();
+    typephp_scan_fpm_config($install, $configEntries);
+    $configItems = [];
+    foreach ($configEntries as $entry) {
+        $configItems[] = $entry->toPayload();
+    }
+    $configFiles = [];
+    foreach (typephp_fpm_config_files($install) as $file) {
+        $configFiles[] = (string)$file;
+    }
+    $result['config_items'] = $configItems;
+    $result['config_files'] = $configFiles;
     return $result;
 }
 
@@ -208,13 +224,14 @@ function typephp_cmd_nginx_status(): array
 }
 
 /** Fixed-size description table for planned modules. */
-function typephp_module_descriptions(): std::array<string, 9>
+function typephp_module_descriptions(): std::array<string, 10>
 {
-    return std::array<string, 9>([
+    return std::array<string, 10>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
         'PHP 版本安装与切换',
-        'PHP-FPM 进程启动、停止与状态监控',
+        'Node.js / Java / Go / Rust 运行时探测',
+        'PHP-FPM 进程启停与状态监控',
         'Nginx 服务状态与日志',
         'PHP 扩展安装/卸载与启用状态',
         'php.ini 配置项读取与编辑',
@@ -269,6 +286,21 @@ function typephp_selftest(): string
     $iniWriteOk = $setCommented && $setAppended
         && strpos($written, 'max_execution_time = 60') !== false
         && strpos($written, 'opcache.enable = 1') !== false;
+    $fpmEntries = std::vector<FpmConfigEntry>();
+    typephp_scan_fpm_config($versions[0], $fpmEntries);
+    $languages = typephp_cmd_languages();
+    $langInstalled = 0;
+    foreach ($languages['items'] as $lang) {
+        if ($lang['installed']) {
+            $langInstalled++;
+        }
+    }
+    $system = typephp_cmd_system_info();
+    $tmpFpm = '/tmp/typephp-flyenv-fpm-selftest.conf';
+    file_put_contents($tmpFpm, "pm = dynamic\n;pm.max_children = 5\n");
+    $fpmWriteOk = typephp_set_fpm_directive($tmpFpm, 'pm.max_children', '12')
+        && strpos((string)file_get_contents($tmpFpm), 'pm.max_children = 12') !== false;
+    unlink($tmpFpm);
     return 'buttons=' . substr_count($buttons, 'data-cmd=')
         . ' versions=' . count($versions)
         . ' descriptions=' . count($descriptions)
@@ -283,6 +315,11 @@ function typephp_selftest(): string
         . ' log_sources=' . $logCount
         . ' nginx=' . (($nginx['running'] ?? false) ? 'up' : 'down')
         . ' nginx_conf=' . strlen((string)($nginx['conf_path'] ?? ''))
+        . ' fpm_cfg=' . count($fpmEntries)
+        . ' fpm_write=' . ($fpmWriteOk ? 'ok' : 'fail')
+        . ' langs=' . $langInstalled
+        . ' cpu=' . (int)($system['cpu']['logical'] ?? 0)
+        . ' os=' . (string)($system['os']['id'] ?? '')
         . ' configure_len=' . strlen((string)($detail['configure_options'] ?? ''))
         . ' first=' . $descriptions[0];
 }

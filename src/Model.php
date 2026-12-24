@@ -7,6 +7,7 @@ enum ModuleId: string
     case Overview = 'app_info';
     case Logs = 'logs';
     case PhpVersions = 'php_list';
+    case Runtimes = 'runtimes';
     case Fpm = 'fpm_status';
     case Nginx = 'nginx_status';
     case Extensions = 'extension_list';
@@ -20,6 +21,7 @@ enum ModuleId: string
             self::Overview => '概览',
             self::Logs => '日志',
             self::PhpVersions => 'PHP 版本',
+            self::Runtimes => '语言运行时',
             self::Fpm => 'PHP-FPM',
             self::Nginx => 'Nginx',
             self::Extensions => 'PHP 扩展',
@@ -33,6 +35,7 @@ enum ModuleId: string
     {
         return $this === self::Overview
             || $this === self::PhpVersions
+            || $this === self::Runtimes
             || $this === self::Extensions
             || $this === self::PhpIni
             || $this === self::RuntimeLibs
@@ -46,7 +49,7 @@ enum ModuleId: string
     {
         return match ($this) {
             self::Overview, self::Logs => '系统',
-            self::PhpVersions => 'Language & Runtime',
+            self::PhpVersions, self::Runtimes => 'Language & Runtime',
             self::Fpm, self::Nginx => 'Service',
             self::Extensions, self::PhpIni => '扩展与配置',
             self::RuntimeLibs, self::Swoole => '运行时库',
@@ -57,7 +60,7 @@ enum ModuleId: string
     {
         return match ($this) {
             self::PhpVersions, self::Fpm, self::Swoole => 'php',
-            self::Extensions, self::RuntimeLibs => 'extend',
+            self::Extensions, self::RuntimeLibs, self::Runtimes => 'extend',
             self::Overview, self::PhpIni, self::Logs, self::Nginx => 'config',
         };
     }
@@ -99,7 +102,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 9> $order;
+    public std::array<ModuleId, 10> $order;
     public std::vector<string> $labels;
 
     public function __construct()

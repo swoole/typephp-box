@@ -10,6 +10,7 @@ enum ActionId: string
     case ExtensionDetail = 'extension_detail';
     case FpmStart = 'fpm_start';
     case FpmStop = 'fpm_stop';
+    case FpmConfigSet = 'fpm_config_set';
 }
 
 function typephp_route_action(ActionId $id, array $payload): array
@@ -28,6 +29,7 @@ function typephp_route_action(ActionId $id, array $payload): array
         ActionId::ExtensionDetail => typephp_action_extension_detail($install, $payload),
         ActionId::FpmStart => typephp_action_fpm_control($install, true),
         ActionId::FpmStop => typephp_action_fpm_control($install, false),
+        ActionId::FpmConfigSet => typephp_action_fpm_config_set($install, $payload),
     };
 }
 
@@ -232,5 +234,36 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start): arra
         'action' => $start ? 'start' : 'stop',
         'output' => $output,
         'status' => $updated->toPayload(),
+    ];
+}
+
+/** Set one directive in a whitelisted php-fpm.conf or pool conf file. */
+function typephp_action_fpm_config_set(PhpInstallation $install, array $payload): array
+{
+    $file = isset($payload['file']) ? (string)$payload['file'] : '';
+    $key = isset($payload['key']) ? (string)$payload['key'] : '';
+    $value = isset($payload['value']) ? (string)$payload['value'] : '';
+    $allowed = false;
+    foreach (typephp_fpm_config_files($install) as $candidate) {
+        if ((string)$candidate === $file) {
+            $allowed = true;
+            break;
+        }
+    }
+    if (!$allowed || !typephp_set_fpm_directive($file, $key, $value)) {
+        return ['ok' => false, 'error' => 'invalid FPM config file, key or value'];
+    }
+    $entries = std::vector<FpmConfigEntry>();
+    typephp_scan_fpm_config($install, $entries);
+    $items = [];
+    foreach ($entries as $entry) {
+        $items[] = $entry->toPayload();
+    }
+    return [
+        'ok' => true,
+        'key' => $key,
+        'value' => $value,
+        'file' => $file,
+        'items' => $items,
     ];
 }

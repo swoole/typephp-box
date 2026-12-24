@@ -1,10 +1,13 @@
 (function () {
   var current = 'php_list';
-  var selectedPath = '';
+  var selectedPath = document.body.getAttribute('data-install-path') || '';
   var installs = [];
   var iniData = null;
   var iniFilter = '';
   var iniEditing = '';
+  var fpmData = null;
+  var fpmFilter = '';
+  var fpmEditing = '';
   var logSource = '';
   var logCategory = '';
   var logLines = 200;
@@ -72,13 +75,34 @@
     }).join('');
   }
 
+  function selectInstall(path) {
+    selectedPath = path;
+    updateSelector();
+    invoke('selection_set', {path: path}).catch(function () {});
+  }
+
   function renderOverview(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     var nginx = data.nginx || {};
+    var sys = data.system || {};
+    var os = sys.os || {};
+    var cpu = sys.cpu || {};
+    var mem = sys.memory || {};
+    var up = sys.uptime || {};
+    var net = sys.network || {};
+    var langs = (data.languages || {}).items || [];
+    var langText = langs.map(function (it) {
+      return (it.installed ? '✓ ' : '× ') + it.label + (it.version ? ' ' + it.version : '');
+    }).join(' · ');
     var cards = [
-      ['运行环境', esc(data.name || 'TypePHP FlyEnv') + ' v' + esc(data.version || '-') +
-        '<br>PHP ' + esc(data.php_version || '-') + ' · ' + esc(data.os || '-'), ''],
+      ['系统', esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), ''],
+      ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', ''],
+      ['内存', esc(mem.used_human || '-') + ' / ' + esc(mem.total_human || '-') +
+        (mem.used_percent ? ' (' + mem.used_percent + '%)' : ''), ''],
+      ['Uptime / Load', esc(up.human || '-') + '<br>' +
+        esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), ''],
       ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list'],
+      ['语言运行时', langText || '-', 'runtimes'],
       ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status'],
       ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
         (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status'],
@@ -90,15 +114,73 @@
         '<span class="overview-title">' + c[0] + '</span>' +
         '<span class="overview-value">' + c[1] + '</span></button>';
     }).join('');
+    var sysFields = [
+      ['Hostname', os.hostname], ['Distro', os.distro],
+      ['Distro ID / Version', (os.id || '-') + ' ' + (os.version_id || '')],
+      ['uname', os.uname], ['Kernel / Arch', (os.kernel || '-') + ' / ' + (os.arch || '-')],
+      ['CPU', cpu.model],
+      ['Cores / Threads', (cpu.cores || '-') + ' / ' + (cpu.logical || '-') + ' · sockets ' + (cpu.sockets || '-')],
+      ['Memory', (mem.used_human || '-') + ' used / ' + (mem.total_human || '-') + ' total (' +
+        (mem.used_percent || 0) + '%), available ' + (mem.available_human || '-')],
+      ['Swap', mem.swap_total_human || '-'],
+      ['Uptime', up.human],
+      ['Load (1m / 5m / 15m)', [up.load_1m, up.load_5m, up.load_15m].join(' / ')]
+    ];
+    var sysRows = sysFields.map(function (f) {
+      return '<tr><th>' + esc(f[0]) + '</th><td>' + esc(String(f[1] === undefined || f[1] === null || f[1] === '' ? '-' : f[1])) + '</td></tr>';
+    }).join('');
+    var diskRows = (sys.disks || []).map(function (d) {
+      return '<tr><td>' + esc(d.mount) + '</td><td>' + esc(d.filesystem) + '</td><td class="num">' +
+        esc(d.size_human) + '</td><td class="num">' + esc(d.used_human) + '</td><td class="num">' +
+        esc(d.available_human) + '</td><td class="num">' + esc(d.percent) + '</td></tr>';
+    }).join('');
+    var netRows = (net.interfaces || []).map(function (n) {
+      return '<tr><td>' + esc(n.iface) + '</td><td class="num">' + esc(n.rx_human) + '</td><td class="num">' +
+        esc(n.tx_human) + '</td><td class="num">' + n.rx_packets + '</td><td class="num">' + n.tx_packets + '</td></tr>';
+    }).join('');
     return '<div class="overview-grid">' + html + '</div>' +
-      '<div class="summary">安装目录: ' + esc(data.install_dir || '-') +
-      ' · HOME: ' + esc(data.home || '-') + '</div>';
+      '<div class="summary">系统详情 · 安装目录: ' + esc(data.install_dir || '-') +
+      ' · HOME: ' + esc(data.home || '-') + ' · IPv4: ' + esc(net.addresses || '-') + '</div>' +
+      '<table class="detail">' + sysRows + '</table>' +
+      '<div class="summary">磁盘挂载</div>' +
+      '<table><thead><tr><th>Mount</th><th>Filesystem</th><th>Size</th><th>Used</th><th>Available</th><th>Use%</th></tr></thead><tbody>' +
+      diskRows + '</tbody></table>' +
+      '<div class="summary">网络接口（累计流量）</div>' +
+      '<table><thead><tr><th>Interface</th><th>RX</th><th>TX</th><th>RX pkts</th><th>TX pkts</th></tr></thead><tbody>' +
+      netRows + '</tbody></table>';
+  }
+
+  function renderRuntimes(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var cards = (data.items || []).map(function (it) {
+      var tools = (it.tools || []).map(function (t) {
+        return '<div>' + esc(t.name) + ': ' + (t.installed ? esc(t.version || 'installed') : 'not installed') +
+          (t.path ? ' <span class="path">(' + esc(t.path) + ')</span>' : '') + '</div>';
+      }).join('');
+      var env = (it.env || []).map(function (e) {
+        return '<div><code>' + esc(e.name) + '=' + esc(e.value) + '</code></div>';
+      }).join('');
+      return '<div class="overview-card runtime-card">' +
+        '<span class="overview-title">' + esc(it.label) + ' ' +
+          badge(it.installed, it.installed ? 'Installed' : 'Missing', it.installed ? 'on' : 'info') + '</span>' +
+        '<span class="overview-value">' + esc(it.version || '-') + '</span>' +
+        '<div class="path" title="' + esc(it.path || '') + '">' + esc(it.path || 'not found') + '</div>' +
+        (tools ? '<div class="runtime-extra">' + tools + '</div>' : '') +
+        (env ? '<div class="runtime-extra">' + env + '</div>' : '') +
+        '</div>';
+    }).join('');
+    return '<div class="summary">Node.js / Java / Go / Rust 工具链与运行时探测</div>' +
+      '<div class="overview-grid">' + cards + '</div>';
   }
 
   function renderPhpList(data) {
     installs = data.items || [];
-    if (!selectedPath && installs.length) selectedPath = installs[0].path;
-    updateSelector();
+    var found = false;
+    for (var i = 0; i < installs.length; i++) {
+      if (installs[i].path === selectedPath) { found = true; break; }
+    }
+    if (!found && installs.length) selectInstall(installs[0].path);
+    else updateSelector();
     var items = installs.slice().sort(function (a, b) {
       return (b.version_id || 0) - (a.version_id || 0) || a.name.localeCompare(b.name);
     });
@@ -286,10 +368,39 @@
         '<td class="path" title="' + esc(it.fpm_binary) + '">' + esc(it.fpm_binary) + '</td>' +
         '</tr>';
     }).join('');
+    fpmData = data;
+    var cfgItems = (data.config_items || []).filter(function (it) {
+      if (!fpmFilter) return true;
+      var needle = fpmFilter.toLowerCase();
+      return it.key.toLowerCase().indexOf(needle) >= 0 || String(it.value).toLowerCase().indexOf(needle) >= 0;
+    }).sort(function (a, b) { return a.key.localeCompare(b.key); });
+    var cfgRows = cfgItems.map(function (it) {
+      var editing = fpmEditing === it.key;
+      var valueCell = editing
+        ? '<input class="ini-input" data-fpm-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
+        : '<code>' + esc(it.value) + '</code>';
+      var actionCell = editing
+        ? '<button class="mini-btn" data-fpm-save="' + esc(it.key) + '">Save</button> ' +
+          '<button class="mini-btn" data-fpm-cancel="1">Cancel</button>'
+        : '<button class="mini-btn" data-fpm-edit="' + esc(it.key) + '">Edit</button>';
+      return '<tr data-source="' + esc(it.source || '') + '">' +
+        '<td><strong>' + esc(it.key) + '</strong></td>' +
+        '<td>' + valueCell + '</td>' +
+        '<td>' + badge(it.active, it.active ? 'Active' : 'Commented', it.active ? 'on' : 'info') + '</td>' +
+        '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
+        '<td class="action">' + actionCell + '</td>' +
+        '</tr>';
+    }).join('');
+    var cfgSection = data.config_items
+      ? '<div class="summary">PHP-FPM 配置（' + cfgItems.length + ' 项 · 修改后需 reload php-fpm 生效）' +
+        ' <input class="ini-search" data-fpm-search="1" placeholder="筛选配置项…" value="' + esc(fpmFilter) + '"></div>' +
+        '<table><thead><tr><th>Directive</th><th>Value</th><th>State</th><th>Source</th><th>Action</th></tr></thead><tbody>' +
+        cfgRows + '</tbody></table>'
+      : '';
     return summary + '<table class="detail">' + detailRows + '</table>' +
       '<div class="summary">带 php-fpm 的安装 · 启停仅作用于当前选中安装对应的 master 进程</div>' +
       '<table><thead><tr><th>Install</th><th>PHP</th><th>State</th><th>Master PID</th><th>Binary</th></tr></thead><tbody>' +
-      installRows + '</tbody></table>';
+      installRows + '</tbody></table>' + cfgSection;
   }
 
   function renderNginx(data) {
@@ -367,6 +478,7 @@
     iniData = data;
     if (current === 'app_info') panel.innerHTML = renderOverview(data);
     else if (current === 'php_list') panel.innerHTML = renderPhpList(data);
+    else if (current === 'runtimes') panel.innerHTML = renderRuntimes(data);
     else if (current === 'extension_list') panel.innerHTML = renderExtensions(data);
     else if (current === 'php_detail') panel.innerHTML = renderDetail(data);
     else if (current === 'nginx_status') panel.innerHTML = renderNginx(data);
@@ -415,7 +527,7 @@
 
   if (selector) {
     selector.addEventListener('change', function () {
-      selectedPath = selector.value;
+      selectInstall(selector.value);
       logSource = '';
       if (current !== 'php_list' && current !== 'app_info') load(current);
     });
@@ -439,6 +551,15 @@
       if (filterBox) {
         filterBox.focus();
         filterBox.setSelectionRange(pos, pos);
+      }
+    } else if (e.target.matches('input[data-fpm-search]')) {
+      fpmFilter = e.target.value;
+      var fpos = e.target.selectionStart;
+      if (fpmData) renderFpm(fpmData);
+      var fbox = panel.querySelector('input[data-fpm-search]');
+      if (fbox) {
+        fbox.focus();
+        fbox.setSelectionRange(fpos, fpos);
       }
     }
   });
@@ -514,6 +635,38 @@
       });
       return;
     }
+    var fpmEdit = e.target.closest('button[data-fpm-edit]');
+    if (fpmEdit) {
+      fpmEditing = fpmEdit.getAttribute('data-fpm-edit');
+      if (fpmData) renderFpm(fpmData);
+      var fpmInput = panel.querySelector('input[data-fpm-input]');
+      if (fpmInput) fpmInput.focus();
+      return;
+    }
+    if (e.target.closest('button[data-fpm-cancel]')) {
+      fpmEditing = '';
+      if (fpmData) renderFpm(fpmData);
+      return;
+    }
+    var fpmSave = e.target.closest('button[data-fpm-save]');
+    if (fpmSave) {
+      var fkey = fpmSave.getAttribute('data-fpm-save');
+      var frow = fpmSave.closest('tr');
+      var finput = panel.querySelector('input[data-fpm-input]');
+      var fp = payload();
+      fp.file = frow ? frow.getAttribute('data-source') : '';
+      fp.key = fkey;
+      fp.value = finput ? finput.value : '';
+      fpmSave.disabled = true;
+      invoke('fpm_config_set', fp).then(function (res) {
+        fpmEditing = '';
+        if (res.ok && fpmData) renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
+        else panel.textContent = '错误: ' + (res.error || 'FPM config update failed');
+      }, function (err) {
+        panel.textContent = '错误: ' + err.message;
+      });
+      return;
+    }
     var edit = e.target.closest('button[data-ini-edit]');
     if (edit) {
       iniEditing = edit.getAttribute('data-ini-edit');
@@ -567,7 +720,7 @@
     }
     var row = e.target.closest('tr[data-path]');
     if (row) {
-      selectedPath = row.getAttribute('data-path');
+      selectInstall(row.getAttribute('data-path'));
       updateSelector();
       select('php_detail', 'PHP Detail');
     }

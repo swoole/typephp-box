@@ -280,6 +280,16 @@ td.action .mini-btn { opacity: 1; }
 .overview-card:hover { background: var(--hover); border-color: var(--accent); }
 .overview-title { color: var(--muted); font-size: 11px; letter-spacing: .04em; }
 .overview-value { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.runtime-card { cursor: default; }
+.runtime-extra {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.runtime-extra code { font-family: inherit; word-break: break-all; }
 .log-output {
   margin: 0;
   flex: 1;

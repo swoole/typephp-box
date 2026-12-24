@@ -24,6 +24,13 @@ function main(): void
         $theme = 'dark';
     }
     $html = str_replace('<html lang="zh-CN">', '<html lang="zh-CN" data-theme="' . $theme . '">', $html);
+    $installFile = (string)getenv('HOME') . '/.typephp/flyenv-install';
+    $initialInstall = is_file($installFile) ? trim((string)file_get_contents($installFile)) : '';
+    if (strpos($initialInstall, '"') !== false || strpos($initialInstall, "\n") !== false
+        || strpos($initialInstall, '<') !== false) {
+        $initialInstall = '';
+    }
+    $html = str_replace('<body>', '<body data-install-path="' . $initialInstall . '">', $html);
     $html = str_replace('/*__STYLE__*/', $css, $html);
     $html = str_replace('/*__SCRIPT__*/', $js, $html);
 

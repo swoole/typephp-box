@@ -1,0 +1,253 @@
+<?php
+
+/** Format a byte count using binary units. */
+function typephp_human_bytes(float $bytes): string
+{
+    $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    $value = $bytes;
+    $i = 0;
+    while ($value >= 1024 && $i < 4) {
+        $value = $value / 1024;
+        $i++;
+    }
+    return (string)round($value, $i === 0 ? 0 : 1) . ' ' . $units[$i];
+}
+
+function typephp_human_duration(int $seconds): string
+{
+    if ($seconds < 0) {
+        $seconds = 0;
+    }
+    $days = (int)floor($seconds / 86400);
+    $hours = (int)floor(($seconds % 86400) / 3600);
+    $minutes = (int)floor(($seconds % 3600) / 60);
+    return $days . 'd ' . $hours . 'h ' . $minutes . 'm';
+}
+
+function typephp_system_os(): array
+{
+    $result = [
+        'uname' => php_uname('s') . ' ' . php_uname('r') . ' ' . php_uname('m'),
+        'kernel' => php_uname('r'),
+        'arch' => php_uname('m'),
+        'hostname' => php_uname('n'),
+        'distro' => '',
+        'id' => '',
+        'version_id' => '',
+    ];
+    if (is_file('/etc/os-release')) {
+        foreach (explode("\n", (string)file_get_contents('/etc/os-release')) as $raw) {
+            $line = trim((string)$raw);
+            if ($line === '' || $line[0] === '#') {
+                continue;
+            }
+            $eq = strpos($line, '=');
+            if ($eq === false) {
+                continue;
+            }
+            $key = trim(substr($line, 0, $eq));
+            $value = trim(trim(substr($line, $eq + 1)), "\"'");
+            if ($key === 'PRETTY_NAME') {
+                $result['distro'] = $value;
+            } elseif ($key === 'ID') {
+                $result['id'] = $value;
+            } elseif ($key === 'VERSION_ID') {
+                $result['version_id'] = $value;
+            }
+        }
+    }
+    if ($result['distro'] === '') {
+        $result['distro'] = php_uname('s') . ' ' . php_uname('r');
+    }
+    return $result;
+}
+
+function typephp_system_cpu(): array
+{
+    $model = 'unknown';
+    $logical = 0;
+    $coresPerSocket = 0;
+    $sockets = [];
+    if (is_file('/proc/cpuinfo')) {
+        foreach (explode("\n", (string)file_get_contents('/proc/cpuinfo')) as $raw) {
+            $line = (string)$raw;
+            $pos = strpos($line, ':');
+            if ($pos === false) {
+                continue;
+            }
+            $key = trim(substr($line, 0, $pos));
+            $value = trim(substr($line, $pos + 1));
+            if ($key === 'model name' && $model === 'unknown') {
+                $model = $value;
+            } elseif ($key === 'processor') {
+                $logical++;
+            } elseif ($key === 'cpu cores' && $coresPerSocket === 0) {
+                $coresPerSocket = (int)$value;
+            } elseif ($key === 'physical id' && $value !== '') {
+                $sockets[$value] = 1;
+            }
+        }
+    }
+    $socketCount = count($sockets);
+    if ($socketCount < 1) {
+        $socketCount = 1;
+    }
+    $cores = $coresPerSocket * $socketCount;
+    if ($cores < 1) {
+        $cores = $logical;
+    }
+    return [
+        'model' => $model,
+        'logical' => $logical,
+        'cores' => $cores,
+        'sockets' => $socketCount,
+    ];
+}
+
+function typephp_system_memory(): array
+{
+    $total = 0.0;
+    $available = 0.0;
+    $free = 0.0;
+    $swapTotal = 0.0;
+    $swapFree = 0.0;
+    if (is_file('/proc/meminfo')) {
+        foreach (explode("\n", (string)file_get_contents('/proc/meminfo')) as $raw) {
+            $line = (string)$raw;
+            $pos = strpos($line, ':');
+            if ($pos === false) {
+                continue;
+            }
+            $key = trim(substr($line, 0, $pos));
+            $value = (float)trim(substr($line, $pos + 1)) * 1024;
+            if ($key === 'MemTotal') {
+                $total = $value;
+            } elseif ($key === 'MemAvailable') {
+                $available = $value;
+            } elseif ($key === 'MemFree') {
+                $free = $value;
+            } elseif ($key === 'SwapTotal') {
+                $swapTotal = $value;
+            } elseif ($key === 'SwapFree') {
+                $swapFree = $value;
+            }
+        }
+    }
+    if ($available < 1) {
+        $available = $free;
+    }
+    $used = $total > 0 && $total >= $available ? $total - $available : 0.0;
+    return [
+        'total' => (int)$total,
+        'available' => (int)$available,
+        'used' => (int)$used,
+        'total_human' => typephp_human_bytes($total),
+        'available_human' => typephp_human_bytes($available),
+        'used_human' => typephp_human_bytes($used),
+        'used_percent' => $total > 0 ? (float)round(($used / $total) * 100, 1) : 0.0,
+        'swap_total' => (int)$swapTotal,
+        'swap_free' => (int)$swapFree,
+        'swap_total_human' => typephp_human_bytes($swapTotal),
+    ];
+}
+
+function typephp_system_disks(): array
+{
+    $items = [];
+    $raw = trim((string)shell_exec('df -P -x tmpfs -x devtmpfs 2>/dev/null'));
+    foreach (explode("\n", $raw) as $rawLine) {
+        $line = trim((string)$rawLine);
+        if ($line === '') {
+            continue;
+        }
+        $cols = preg_split('/\s+/', $line);
+        if (!is_array($cols) || count($cols) < 6) {
+            continue;
+        }
+        $fs = (string)$cols[0];
+        $mount = (string)$cols[5];
+        if (strpos($fs, 'Filesystem') === 0 || strpos($mount, ' ') !== false) {
+            continue;
+        }
+        $size = (float)$cols[1] * 1024;
+        $used = (float)$cols[2] * 1024;
+        $available = (float)$cols[3] * 1024;
+        $items[] = [
+            'filesystem' => $fs,
+            'mount' => $mount,
+            'size_human' => typephp_human_bytes($size),
+            'used_human' => typephp_human_bytes($used),
+            'available_human' => typephp_human_bytes($available),
+            'percent' => (string)$cols[4],
+        ];
+    }
+    return $items;
+}
+
+function typephp_system_network(): array
+{
+    $items = [];
+    $addresses = trim((string)shell_exec('hostname -I 2>/dev/null'));
+    if (is_file('/proc/net/dev')) {
+        foreach (explode("\n", (string)file_get_contents('/proc/net/dev')) as $raw) {
+            $line = trim((string)$raw);
+            $pos = strpos($line, ':');
+            if ($pos === false) {
+                continue;
+            }
+            $iface = trim(substr($line, 0, $pos));
+            $cols = preg_split('/\s+/', trim(substr($line, $pos + 1)));
+            if (!is_array($cols) || count($cols) < 16) {
+                continue;
+            }
+            $rx = (float)$cols[0];
+            $tx = (float)$cols[8];
+            $items[] = [
+                'iface' => $iface,
+                'rx' => (int)$rx,
+                'tx' => (int)$tx,
+                'rx_human' => typephp_human_bytes($rx),
+                'tx_human' => typephp_human_bytes($tx),
+                'rx_packets' => (int)$cols[1],
+                'tx_packets' => (int)$cols[9],
+            ];
+        }
+    }
+    return ['addresses' => $addresses, 'interfaces' => $items];
+}
+
+function typephp_system_uptime_load(): array
+{
+    $seconds = 0;
+    if (is_file('/proc/uptime')) {
+        $parts = explode(' ', trim((string)file_get_contents('/proc/uptime')));
+        $seconds = count($parts) > 0 ? (int)floor((float)$parts[0]) : 0;
+    }
+    $load = ['0', '0', '0'];
+    if (is_file('/proc/loadavg')) {
+        $parts = explode(' ', trim((string)file_get_contents('/proc/loadavg')));
+        for ($i = 0; $i < 3 && $i < count($parts); $i++) {
+            $load[$i] = (string)$parts[$i];
+        }
+    }
+    return [
+        'seconds' => $seconds,
+        'human' => typephp_human_duration($seconds),
+        'load_1m' => $load[0],
+        'load_5m' => $load[1],
+        'load_15m' => $load[2],
+    ];
+}
+
+/** Collect CPU, memory, disk, network, uptime, load and OS information. */
+function typephp_cmd_system_info(): array
+{
+    return [
+        'os' => typephp_system_os(),
+        'cpu' => typephp_system_cpu(),
+        'memory' => typephp_system_memory(),
+        'disks' => typephp_system_disks(),
+        'network' => typephp_system_network(),
+        'uptime' => typephp_system_uptime_load(),
+    ];
+}
