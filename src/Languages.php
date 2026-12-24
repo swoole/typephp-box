@@ -39,6 +39,9 @@ function typephp_probe_bin_map(array $names): array
     }
     $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
         'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
+    if (typephp_is_macos()) {
+        $loop = 'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ' . $loop;
+    }
     $out = (string)shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
     $found = [];
     foreach (explode("\n", $out) as $line) {

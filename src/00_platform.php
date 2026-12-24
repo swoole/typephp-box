@@ -35,6 +35,22 @@ function typephp_brew_env(): string
     return 'HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 ';
 }
 
+/** Locate brew even when the GUI was launched with a minimal PATH. */
+function typephp_brew_binary(): string
+{
+    $bin = trim((string)shell_exec('command -v brew 2>/dev/null'));
+    if ($bin !== '') {
+        return $bin;
+    }
+    $candidates = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
+    foreach ($candidates as $candidate) {
+        if (is_file($candidate)) {
+            return $candidate;
+        }
+    }
+    return '';
+}
+
 /** Read a single `sysctl` value on macOS; returns empty string elsewhere. */
 function typephp_sysctl_string(string $key): string
 {

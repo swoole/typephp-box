@@ -3,7 +3,7 @@
 /** Parse `brew outdated --formula` output into updatable rows on macOS. */
 function typephp_brew_outdated(): array
 {
-    $bin = trim((string)shell_exec('command -v brew 2>/dev/null'));
+    $bin = typephp_brew_binary();
     if ($bin === '') {
         return [];
     }
@@ -28,7 +28,7 @@ function typephp_brew_outdated(): array
 /** Parse `brew list --formula --versions` output on macOS. */
 function typephp_brew_installed(): array
 {
-    $bin = trim((string)shell_exec('command -v brew 2>/dev/null'));
+    $bin = typephp_brew_binary();
     if ($bin === '') {
         return ['binary' => '', 'total' => 0, 'packages' => []];
     }
@@ -157,7 +157,7 @@ function typephp_apt_mutate(array $payload, string $kind): array
         }
     }
     if (typephp_is_macos()) {
-        $brew = trim((string)shell_exec('command -v brew 2>/dev/null'));
+        $brew = typephp_brew_binary();
         if ($brew === '') {
             return ['ok' => false, 'error' => 'Homebrew (brew) not found'];
         }
@@ -230,7 +230,7 @@ function typephp_apt_search(array $payload): array
         return ['ok' => false, 'error' => 'invalid search query', 'items' => []];
     }
     if (typephp_is_macos()) {
-        $brew = trim((string)shell_exec('command -v brew 2>/dev/null'));
+        $brew = typephp_brew_binary();
         if ($brew === '') {
             return ['ok' => false, 'error' => 'brew not found', 'items' => []];
         }
