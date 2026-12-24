@@ -12,23 +12,6 @@ function typephp_probe_first_line(string $command): string
     return trim((string)$lines[0]);
 }
 
-function typephp_probe_bin_path(string $name): string
-{
-    return typephp_probe_first_line('command -v ' . escapeshellarg($name) . ' 2>/dev/null');
-}
-
-function typephp_probe_tool(string $name, string $versionCommand): array
-{
-    $path = typephp_probe_bin_path($name);
-    $version = $path !== '' ? typephp_probe_first_line($versionCommand) : '';
-    return [
-        'name' => $name,
-        'path' => $path,
-        'version' => $version,
-        'installed' => $path !== '',
-    ];
-}
-
 function typephp_probe_env(array $names): array
 {
     $items = [];
@@ -41,87 +24,184 @@ function typephp_probe_env(array $names): array
     return $items;
 }
 
-/** Check Node.js, Java, Go and Rust runtimes and their toolchains. */
+/** Batch-resolve installed binaries in one shell call. */
+function typephp_probe_bin_map(array $names): array
+{
+    $clean = [];
+    foreach ($names as $name) {
+        $bin = (string)$name;
+        if (preg_match('/^[A-Za-z0-9_.+-]+$/D', $bin) === 1) {
+            $clean[] = $bin;
+        }
+    }
+    if (count($clean) === 0) {
+        return [];
+    }
+    $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
+        'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
+    $out = (string)shell_exec('timeout 10s /bin/sh -c ' . escapeshellarg($loop));
+    $found = [];
+    foreach (explode("\n", $out) as $line) {
+        $eq = strpos($line, '=');
+        if ($eq === false || $eq === 0) {
+            continue;
+        }
+        $found[substr($line, 0, $eq)] = substr($line, $eq + 1);
+    }
+    return $found;
+}
+
+function typephp_probe_version(string $binPath, string $template): string
+{
+    $cmd = str_replace('%s', escapeshellarg($binPath), $template);
+    return typephp_probe_first_line('timeout 3s ' . $cmd);
+}
+
+/** Catalog of runtime families to look for; only detected ones are reported. */
+function typephp_language_catalog(): array
+{
+    return [
+        ['id' => 'node', 'label' => 'Node.js', 'bins' => 'node',
+            'version' => '%s --version 2>/dev/null', 'env' => 'NODE_HOME,NVM_DIR',
+            'tools' => 'npm,npx,pnpm,yarn,corepack'],
+        ['id' => 'deno', 'label' => 'Deno', 'bins' => 'deno',
+            'version' => '%s --version 2>/dev/null', 'env' => 'DENO_DIR', 'tools' => ''],
+        ['id' => 'bun', 'label' => 'Bun', 'bins' => 'bun',
+            'version' => '%s --version 2>/dev/null', 'env' => 'BUN_INSTALL', 'tools' => ''],
+        ['id' => 'typescript', 'label' => 'TypeScript', 'bins' => 'tsc',
+            'version' => '%s --version 2>/dev/null', 'env' => '', 'tools' => 'ts-node,tsx'],
+        ['id' => 'java', 'label' => 'Java (JDK/JRE)', 'bins' => 'java',
+            'version' => '%s -version 2>&1', 'env' => 'JAVA_HOME,JDK_HOME',
+            'tools' => 'javac,mvn,gradle,scala,sbt'],
+        ['id' => 'kotlin', 'label' => 'Kotlin', 'bins' => 'kotlinc',
+            'version' => '%s -version 2>&1', 'env' => 'KOTLIN_HOME', 'tools' => ''],
+        ['id' => 'scala', 'label' => 'Scala', 'bins' => 'scala',
+            'version' => '%s -version 2>&1', 'env' => 'SCALA_HOME', 'tools' => 'sbt'],
+        ['id' => 'go', 'label' => 'Go', 'bins' => 'go',
+            'version' => '%s version 2>/dev/null', 'env' => 'GOROOT,GOPATH', 'tools' => 'gofmt,dlv'],
+        ['id' => 'rust', 'label' => 'Rust', 'bins' => 'rustc',
+            'version' => '%s --version 2>/dev/null', 'env' => 'CARGO_HOME,RUSTUP_HOME',
+            'tools' => 'cargo,rustup'],
+        ['id' => 'python', 'label' => 'Python', 'bins' => 'python3,python',
+            'version' => '%s --version 2>&1', 'env' => 'PYTHON_HOME,VIRTUAL_ENV,CONDA_PREFIX',
+            'tools' => 'pip,pip3,uv,poetry,pytest'],
+        ['id' => 'php', 'label' => 'PHP', 'bins' => 'php',
+            'version' => '%s --version 2>/dev/null', 'env' => 'PHPX_HOME,PHP_HOME',
+            'tools' => 'composer,php-fpm,php-config'],
+        ['id' => 'ruby', 'label' => 'Ruby', 'bins' => 'ruby',
+            'version' => '%s --version 2>/dev/null', 'env' => 'GEM_HOME,RBENV_ROOT',
+            'tools' => 'gem,bundle,bundler'],
+        ['id' => 'perl', 'label' => 'Perl', 'bins' => 'perl',
+            'version' => '%s -v 2>/dev/null', 'env' => 'PERL5LIB', 'tools' => 'cpan,cpanm'],
+        ['id' => 'lua', 'label' => 'Lua', 'bins' => 'lua,lua5.4,lua5.3',
+            'version' => '%s -v 2>&1', 'env' => 'LUA_PATH,LUA_CPATH', 'tools' => 'luarocks'],
+        ['id' => 'zig', 'label' => 'Zig', 'bins' => 'zig',
+            'version' => '%s version 2>/dev/null', 'env' => 'ZIG_GLOBAL_CACHE_DIR', 'tools' => ''],
+        ['id' => 'nim', 'label' => 'Nim', 'bins' => 'nim',
+            'version' => '%s --version 2>/dev/null', 'env' => 'NIMBLE_DIR', 'tools' => 'nimble'],
+        ['id' => 'crystal', 'label' => 'Crystal', 'bins' => 'crystal',
+            'version' => '%s --version 2>/dev/null', 'env' => '', 'tools' => 'shards'],
+        ['id' => 'dart', 'label' => 'Dart', 'bins' => 'dart',
+            'version' => '%s --version 2>&1', 'env' => 'DART_SDK', 'tools' => 'flutter'],
+        ['id' => 'flutter', 'label' => 'Flutter', 'bins' => 'flutter',
+            'version' => '%s --version 2>/dev/null', 'env' => 'FLUTTER_ROOT', 'tools' => 'dart'],
+        ['id' => 'swift', 'label' => 'Swift', 'bins' => 'swift',
+            'version' => '%s --version 2>/dev/null', 'env' => '', 'tools' => 'swiftc'],
+        ['id' => 'elixir', 'label' => 'Elixir', 'bins' => 'elixir',
+            'version' => '%s --version 2>/dev/null', 'env' => 'MIX_HOME', 'tools' => 'mix,iex'],
+        ['id' => 'erlang', 'label' => 'Erlang / OTP', 'bins' => 'erl',
+            'version' => '%s -version 2>&1', 'env' => 'ERLANG_HOME', 'tools' => 'rebar3'],
+        ['id' => 'haskell', 'label' => 'Haskell', 'bins' => 'ghc',
+            'version' => '%s --version 2>/dev/null', 'env' => 'GHCUP_INSTALL_BASE_PREFIX',
+            'tools' => 'cabal,stack'],
+        ['id' => 'ocaml', 'label' => 'OCaml', 'bins' => 'ocaml',
+            'version' => '%s -version 2>&1', 'env' => 'OPAMROOT', 'tools' => 'opam,dune'],
+        ['id' => 'clojure', 'label' => 'Clojure', 'bins' => 'clojure',
+            'version' => '%s --version 2>&1', 'env' => '', 'tools' => 'lein,bb'],
+        ['id' => 'groovy', 'label' => 'Groovy', 'bins' => 'groovy',
+            'version' => '%s --version 2>/dev/null', 'env' => 'GROOVY_HOME', 'tools' => ''],
+        ['id' => 'dotnet', 'label' => '.NET', 'bins' => 'dotnet',
+            'version' => '%s --version 2>/dev/null', 'env' => 'DOTNET_ROOT', 'tools' => ''],
+        ['id' => 'julia', 'label' => 'Julia', 'bins' => 'julia',
+            'version' => '%s --version 2>/dev/null', 'env' => 'JULIA_DEPOT_PATH', 'tools' => ''],
+        ['id' => 'r', 'label' => 'R', 'bins' => 'Rscript',
+            'version' => '%s --version 2>&1', 'env' => 'R_HOME', 'tools' => 'R'],
+        ['id' => 'tcl', 'label' => 'Tcl', 'bins' => 'tclsh',
+            'version' => "echo 'puts [info patchlevel]' | %s 2>/dev/null", 'env' => '', 'tools' => 'wish'],
+        ['id' => 'cpp', 'label' => 'C / C++', 'bins' => 'gcc,clang',
+            'version' => '%s --version 2>/dev/null', 'env' => 'CC,CXX',
+            'tools' => 'g++,clang++,make,cmake,ninja'],
+        ['id' => 'shell', 'label' => 'Shell', 'bins' => 'bash,zsh,fish',
+            'version' => '%s --version 2>/dev/null', 'env' => 'SHELL', 'tools' => ''],
+    ];
+}
+
+/** Detect installed language runtimes and expose only those actually found. */
 function typephp_cmd_languages(): array
 {
     $cached = typephp_cache_get('languages', 86400);
     if (count($cached) > 0) {
         return $cached;
     }
-    $nodeVersion = typephp_probe_first_line('node --version 2>/dev/null');
-    $nodePath = typephp_probe_bin_path('node');
-    $javaRaw = typephp_probe_first_line('java -version 2>&1');
-    $javaPath = typephp_probe_bin_path('java');
-    $goRaw = typephp_probe_first_line('go version 2>/dev/null');
-    $goPath = typephp_probe_bin_path('go');
-    $rustVersion = typephp_probe_first_line('rustc --version 2>/dev/null');
-    $rustPath = typephp_probe_bin_path('rustc');
-
-    $goEnv = [];
-    if ($goPath !== '') {
-        $goroot = typephp_probe_first_line('go env GOROOT 2>/dev/null');
-        $gopath = typephp_probe_first_line('go env GOPATH 2>/dev/null');
-        if ($goroot !== '') {
-            $goEnv[] = ['name' => 'GOROOT', 'value' => $goroot];
+    $catalog = typephp_language_catalog();
+    $names = [];
+    $seen = [];
+    foreach ($catalog as $entry) {
+        foreach (explode(',', $entry['bins']) as $bin) {
+            if (!isset($seen[$bin])) {
+                $seen[$bin] = true;
+                $names[] = $bin;
+            }
         }
-        if ($gopath !== '') {
-            $goEnv[] = ['name' => 'GOPATH', 'value' => $gopath];
+        if ($entry['tools'] !== '') {
+            foreach (explode(',', $entry['tools']) as $tool) {
+                if (!isset($seen[$tool])) {
+                    $seen[$tool] = true;
+                    $names[] = $tool;
+                }
+            }
         }
     }
-
-    $result = [
-        'total' => 4,
-        'items' => [
-            [
-                'id' => 'node',
-                'label' => 'Node.js',
-                'installed' => $nodeVersion !== '' || $nodePath !== '',
-                'version' => $nodeVersion,
-                'path' => $nodePath,
-                'env' => typephp_probe_env(['NODE_HOME', 'NVM_DIR']),
-                'tools' => [
-                    typephp_probe_tool('npm', 'npm --version 2>/dev/null'),
-                    typephp_probe_tool('npx', 'npx --version 2>/dev/null'),
-                    typephp_probe_tool('pnpm', 'pnpm --version 2>/dev/null'),
-                    typephp_probe_tool('yarn', 'yarn --version 2>/dev/null'),
-                ],
-            ],
-            [
-                'id' => 'java',
-                'label' => 'Java (JDK/JRE)',
-                'installed' => $javaRaw !== '' || $javaPath !== '',
-                'version' => $javaRaw,
-                'path' => $javaPath,
-                'env' => typephp_probe_env(['JAVA_HOME']),
-                'tools' => [
-                    typephp_probe_tool('javac', 'javac -version 2>&1'),
-                    typephp_probe_tool('mvn', 'mvn --version 2>/dev/null'),
-                    typephp_probe_tool('gradle', 'gradle --version 2>/dev/null'),
-                ],
-            ],
-            [
-                'id' => 'go',
-                'label' => 'Go',
-                'installed' => $goRaw !== '' || $goPath !== '',
-                'version' => $goRaw,
-                'path' => $goPath,
-                'env' => $goEnv,
-                'tools' => [],
-            ],
-            [
-                'id' => 'rust',
-                'label' => 'Rust',
-                'installed' => $rustVersion !== '' || $rustPath !== '',
-                'version' => $rustVersion,
-                'path' => $rustPath,
-                'env' => typephp_probe_env(['CARGO_HOME', 'RUSTUP_HOME']),
-                'tools' => [
-                    typephp_probe_tool('cargo', 'cargo --version 2>/dev/null'),
-                    typephp_probe_tool('rustup', 'rustup --version 2>/dev/null'),
-                ],
-            ],
-        ],
-    ];
+    $bins = typephp_probe_bin_map($names);
+    $items = [];
+    foreach ($catalog as $entry) {
+        $chosen = '';
+        foreach (explode(',', $entry['bins']) as $bin) {
+            if (isset($bins[$bin])) {
+                $chosen = $bin;
+                break;
+            }
+        }
+        if ($chosen === '') {
+            continue;
+        }
+        $env = $entry['env'] !== ''
+            ? typephp_probe_env(explode(',', $entry['env']))
+            : [];
+        $tools = [];
+        if ($entry['tools'] !== '') {
+            foreach (explode(',', $entry['tools']) as $tool) {
+                if (isset($bins[$tool])) {
+                    $tools[] = [
+                        'name' => $tool,
+                        'path' => $bins[$tool],
+                        'version' => typephp_probe_version($bins[$tool], '%s --version 2>&1'),
+                        'installed' => true,
+                    ];
+                }
+            }
+        }
+        $items[] = [
+            'id' => $entry['id'],
+            'label' => $entry['label'],
+            'installed' => true,
+            'version' => typephp_probe_version($bins[$chosen], $entry['version']),
+            'path' => $bins[$chosen],
+            'env' => $env,
+            'tools' => $tools,
+        ];
+    }
+    $result = ['total' => count($items), 'items' => $items];
     typephp_cache_set('languages', $result);
     return $result;
 }

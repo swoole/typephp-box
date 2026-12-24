@@ -17,6 +17,7 @@ enum ModuleId: string
     case Docker = 'docker';
     case Systemd = 'systemd';
     case Apt = 'apt';
+    case Databases = 'databases';
 
     public function label(): string
     {
@@ -34,6 +35,7 @@ enum ModuleId: string
             self::Docker => 'Docker',
             self::Systemd => 'Systemd Service',
             self::Apt => 'apt 包管理',
+            self::Databases => '数据库',
         };
     }
 
@@ -51,7 +53,8 @@ enum ModuleId: string
             || $this === self::Logs
             || $this === self::Docker
             || $this === self::Systemd
-            || $this === self::Apt;
+            || $this === self::Apt
+            || $this === self::Databases;
     }
 
     public function group(): string
@@ -62,7 +65,7 @@ enum ModuleId: string
             self::Fpm, self::Nginx => 'Service',
             self::Extensions, self::PhpIni => '扩展与配置',
             self::RuntimeLibs, self::Swoole => '运行时库',
-            self::Docker, self::Systemd, self::Apt => 'System & Packages',
+            self::Docker, self::Systemd, self::Apt, self::Databases => 'System & Packages',
         };
     }
 
@@ -71,7 +74,7 @@ enum ModuleId: string
         return match ($this) {
             self::PhpVersions, self::Fpm, self::Swoole => 'php',
             self::Extensions, self::RuntimeLibs, self::Runtimes, self::Docker => 'extend',
-            self::Overview, self::PhpIni, self::Logs, self::Nginx, self::Systemd => 'config',
+            self::Overview, self::PhpIni, self::Logs, self::Nginx, self::Systemd, self::Databases => 'config',
             self::Apt => 'Download',
         };
     }
@@ -113,7 +116,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 13> $order;
+    public std::array<ModuleId, 14> $order;
     public std::vector<string> $labels;
 
     public function __construct()

@@ -35,7 +35,7 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
         webview_eval(w, js.c_str());
-        if (++selftest_responses >= 30) {
+        if (++selftest_responses >= 35) {
             webview_quit(w);
         }
         return;
@@ -98,7 +98,12 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(d){var t=d && d.containers && d.containers.length ? d.containers[0].name : '';"
             "return window.typephp.invoke('docker_logs',{target:t,lines:50});})"
             ".then(function(){return window.typephp.invoke('docker_logs',{target:';id'});})"
-            ".then(function(){return window.typephp.invoke('docker_image_remove',{image:';rm -rf /'});});});"
+            ".then(function(){return window.typephp.invoke('docker_image_remove',{image:';rm -rf /'});})"
+            ".then(function(){return window.typephp.invoke('databases',{});})"
+            ".then(function(){return window.typephp.invoke('db_redis_info',{});})"
+            ".then(function(){return window.typephp.invoke('db_redis_keys',{pattern:'*'});})"
+            ".then(function(){return window.typephp.invoke('db_redis_get',{key:';BAD'});})"
+            ".then(function(){return window.typephp.invoke('db_sqlite_inspect',{path:'/tmp/nope;rm -rf /'});});});"
             "</script></body></html>");
     } else {
         webview_set_html(w, html.data());

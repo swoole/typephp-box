@@ -18,6 +18,7 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::Docker => typephp_cmd_docker($payload),
         ModuleId::Systemd => typephp_cmd_systemd($payload),
         ModuleId::Apt => typephp_cmd_apt($payload),
+        ModuleId::Databases => typephp_cmd_databases($payload),
     };
 }
 
@@ -257,9 +258,9 @@ function typephp_cmd_nginx_status(array $payload): array
 }
 
 /** Fixed-size description table for all navigation modules. */
-function typephp_module_descriptions(): std::array<string, 13>
+function typephp_module_descriptions(): std::array<string, 14>
 {
-    return std::array<string, 13>([
+    return std::array<string, 14>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
         'PHP 版本安装与切换',
@@ -273,6 +274,7 @@ function typephp_module_descriptions(): std::array<string, 13>
         'Docker 容器与镜像管理',
         'Systemd Service 状态与启停',
         'apt 软件包与可升级项管理',
+        '数据库客户端、服务状态与 Redis / SQLite 管理',
     ]);
 }
 

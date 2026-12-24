@@ -21,6 +21,11 @@ enum SystemActionId: string
     case AptUpgrade = 'apt_upgrade';
     case AptUpdate = 'apt_update';
     case AptSearch = 'apt_search';
+    case DbRedisInfo = 'db_redis_info';
+    case DbRedisKeys = 'db_redis_keys';
+    case DbRedisGet = 'db_redis_get';
+    case DbRedisFlush = 'db_redis_flush';
+    case DbSqliteInspect = 'db_sqlite_inspect';
 }
 
 function typephp_route_system_action(SystemActionId $id, array $payload): array
@@ -43,5 +48,10 @@ function typephp_route_system_action(SystemActionId $id, array $payload): array
         SystemActionId::AptUpgrade => typephp_apt_mutate($payload, 'upgrade'),
         SystemActionId::AptUpdate => typephp_apt_mutate($payload, 'update'),
         SystemActionId::AptSearch => typephp_apt_search($payload),
+        SystemActionId::DbRedisInfo => typephp_db_redis_info($payload),
+        SystemActionId::DbRedisKeys => typephp_db_redis_keys($payload),
+        SystemActionId::DbRedisGet => typephp_db_redis_get($payload),
+        SystemActionId::DbRedisFlush => typephp_db_redis_flush($payload),
+        SystemActionId::DbSqliteInspect => typephp_db_sqlite_inspect($payload),
     };
 }

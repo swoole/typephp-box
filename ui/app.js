@@ -21,6 +21,14 @@
   var dockerLogLines = 200;
   var dockerLogFilter = '';
   var dockerPruneConfirm = '';
+  var dbData = null;
+  var dbRedisInfo = null;
+  var dbRedisKeys = null;
+  var dbRedisPattern = '*';
+  var dbRedisValue = null;
+  var dbSqlitePath = '';
+  var dbSqliteResult = null;
+  var dbFlushConfirm = '';
   var systemdData = null;
   var systemdFilter = '';
   var systemdScope = 'system';
@@ -128,6 +136,7 @@
       ['Docker', '容器与镜像管理', 'docker'],
       ['Systemd', '服务状态与启停', 'systemd'],
       ['apt', '软件包与升级管理', 'apt'],
+      ['数据库', '检测数据库客户端与服务', 'databases'],
       ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '']
     ];
     var html = cards.map(function (c) {
@@ -189,7 +198,8 @@
 
   function renderRuntimes(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var cards = (data.items || []).map(function (it) {
+    var items = data.items || [];
+    var cards = items.map(function (it) {
       var tools = (it.tools || []).map(function (t) {
         return '<div>' + esc(t.name) + ': ' + (t.installed ? esc(t.version || 'installed') : 'not installed') +
           (t.path ? ' <span class="path">(' + esc(t.path) + ')</span>' : '') + '</div>';
@@ -198,15 +208,14 @@
         return '<div><code>' + esc(e.name) + '=' + esc(e.value) + '</code></div>';
       }).join('');
       return '<div class="overview-card runtime-card">' +
-        '<span class="overview-title">' + esc(it.label) + ' ' +
-          badge(it.installed, it.installed ? 'Installed' : 'Missing', it.installed ? 'on' : 'info') + '</span>' +
+        '<span class="overview-title">' + esc(it.label) + '</span>' +
         '<span class="overview-value">' + esc(it.version || '-') + '</span>' +
         '<div class="path" title="' + esc(it.path || '') + '">' + esc(it.path || 'not found') + '</div>' +
         (tools ? '<div class="runtime-extra">' + tools + '</div>' : '') +
         (env ? '<div class="runtime-extra">' + env + '</div>' : '') +
         '</div>';
     }).join('');
-    return '<div class="summary">Node.js / Java / Go / Rust 工具链与运行时探测</div>' +
+    return '<div class="summary">已检测到 ' + (data.total || items.length) + ' 种编程语言 / 运行时（仅展示实际安装项）</div>' +
       '<div class="overview-grid">' + cards + '</div>';
   }
 
@@ -669,8 +678,85 @@
       pkgRows + '</tbody></table>';
   }
 
+  function dbStatusBadge(status) {
+    if (status === 'connected') return badge(true, 'Connected', 'on');
+    if (status === 'auth_required') return badge(false, 'Auth Required', 'info');
+    if (status === 'port_only') return badge(false, 'Port Only', 'info');
+    return badge(false, 'Client Only', 'info');
+  }
+
+  function renderRedisPanel() {
+    var metrics = (dbRedisInfo && dbRedisInfo.metrics) || {};
+    var metricRows = Object.keys(metrics).sort().map(function (k) {
+      return '<tr><th>' + esc(k) + '</th><td>' + esc(metrics[k]) + '</td></tr>';
+    }).join('');
+    var keys = (dbRedisKeys && dbRedisKeys.items) || [];
+    var keyBtns = keys.map(function (k) {
+      return '<button class="log-source" data-db-redis-key="' + esc(k) + '">' + esc(k) + '</button>';
+    }).join('') || '<span class="log-missing">无匹配 key</span>';
+    var dbsize = dbRedisKeys && dbRedisKeys.dbsize ? ' · DBSIZE ' + esc(dbRedisKeys.dbsize) : '';
+    var valBlock = dbRedisValue
+      ? '<div class="summary">Key: <strong>' + esc(dbRedisValue.key) + '</strong></div>' +
+        '<pre class="raw-output">' + esc(dbRedisValue.value || '(empty)') + '</pre>'
+      : '';
+    return '<div class="summary">Redis 管理 · localhost:6379 ' +
+      '<button class="mini-btn" data-db-redis-refresh="1">刷新</button> ' +
+      '<button class="mini-btn' + (dbFlushConfirm === '1' ? ' active' : '') +
+      '" data-db-redis-flush="1">' + (dbFlushConfirm === '1' ? '确认清空当前库?' : 'FLUSHDB') + '</button> ' +
+      '<input class="ini-search" data-db-redis-pattern="1" placeholder="KEYS 通配模式…" value="' + esc(dbRedisPattern) + '">' +
+      ' <button class="mini-btn" data-db-redis-keys="1">查询 Keys</button></div>' +
+      (metricRows ? '<table class="detail">' + metricRows + '</table>' : '') +
+      '<div class="summary">Keys' + dbsize + '（最多显示 100 项）</div>' +
+      '<div class="log-toolbar">' + keyBtns + '</div>' + valBlock;
+  }
+
+  function renderSqlitePanel() {
+    var res = dbSqliteResult;
+    var schemaBlock = res && res.ok
+      ? '<div class="summary">表: ' + esc((res.tables || []).join(', ') || '(空库)') + '</div>' +
+        '<pre class="raw-output">' + esc(res.schema || '(无 schema)') + '</pre>'
+      : '';
+    return '<div class="summary">SQLite 文件检查（只读）' +
+      ' <input class="ini-search" data-db-sqlite-path="1" placeholder="/path/to/app.db" value="' + esc(dbSqlitePath) + '">' +
+      ' <button class="mini-btn" data-db-sqlite-inspect="1">查看 Schema</button></div>' + schemaBlock;
+  }
+
+  function renderDatabases(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    dbData = data;
+    var items = data.items || [];
+    var containers = data.containers || [];
+    var rows = items.map(function (it) {
+      return '<tr><td><strong>' + esc(it.label) + '</strong></td>' +
+        '<td>' + (it.client ? '<code>' + esc(it.client) + '</code>' : '-') + '</td>' +
+        '<td>' + esc(it.client_version || '-') + '</td>' +
+        '<td>' + (it.port ? esc(it.port) + (it.listening ? ' · 监听中' : ' · 未监听') : '本地文件') + '</td>' +
+        '<td>' + dbStatusBadge(it.status) + '</td>' +
+        '<td class="path" title="' + esc(it.detail || '') + '">' + esc(it.detail || '-') + '</td></tr>';
+    }).join('') || '<tr><td colspan="6">未检测到数据库客户端或服务</td></tr>';
+    var html = '<div class="summary">已检测到 ' + items.length + ' 个数据库客户端 / 服务 · ' +
+      containers.length + ' 个数据库容器（仅展示实际存在项）</div>' +
+      '<table><thead><tr><th>Database</th><th>Client</th><th>Client Version</th><th>Port</th><th>Status</th><th>Detail</th></tr></thead><tbody>' +
+      rows + '</tbody></table>';
+    if (containers.length) {
+      var crows = containers.map(function (c) {
+        return '<tr><td><strong>' + esc(c.name) + '</strong></td><td>' + esc(c.image) + '</td>' +
+          '<td class="path">' + esc(c.ports || '-') + '</td></tr>';
+      }).join('');
+      html += '<div class="summary">数据库容器（Docker）</div>' +
+        '<table><thead><tr><th>Container</th><th>Image</th><th>Ports</th></tr></thead><tbody>' + crows + '</tbody></table>';
+    }
+    if (items.some(function (it) { return it.id === 'redis' && it.listening; })) {
+      html += renderRedisPanel();
+    }
+    if (items.some(function (it) { return it.id === 'sqlite'; })) {
+      html += renderSqlitePanel();
+    }
+    return html;
+  }
+
   function cmdPayload(cmd) {
-    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status', 'docker', 'systemd', 'apt'].indexOf(cmd) >= 0 ? {} : payload();
+    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
     if (cmd === 'logs') {
       if (logSource) p.source = logSource;
       if (logCategory) p.category = logCategory;
@@ -695,6 +781,7 @@
     else if (current === 'docker') panel.innerHTML = renderDocker(data);
     else if (current === 'systemd') panel.innerHTML = renderSystemd(data);
     else if (current === 'apt') panel.innerHTML = renderApt(data);
+    else if (current === 'databases') panel.innerHTML = renderDatabases(data);
     else panel.textContent = JSON.stringify(data, null, 2);
   }
 
@@ -814,6 +901,10 @@
         ebox.focus();
         ebox.setSelectionRange(epos, epos);
       }
+    } else if (e.target.matches('input[data-db-redis-pattern]')) {
+      dbRedisPattern = e.target.value;
+    } else if (e.target.matches('input[data-db-sqlite-path]')) {
+      dbSqlitePath = e.target.value;
     }
   });
 
@@ -910,6 +1001,79 @@
       invoke('docker_prune_' + pruneKind, {}).then(function (res) {
         if (res.ok) load('docker', true);
         else showActionError(res.error || res.output || '镜像清理失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbRedisRefresh = e.target.closest('button[data-db-redis-refresh]');
+    if (dbRedisRefresh) {
+      invoke('db_redis_info', {}).then(function (res) {
+        dbRedisInfo = res;
+        if (dbData) panel.innerHTML = renderDatabases(dbData);
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbRedisKeysBtn = e.target.closest('button[data-db-redis-keys]');
+    if (dbRedisKeysBtn) {
+      dbRedisKeysBtn.disabled = true;
+      invoke('db_redis_keys', {pattern: dbRedisPattern}).then(function (res) {
+        if (!res.ok) showActionError(res.error || 'redis keys 查询失败');
+        else {
+          dbRedisKeys = res;
+          if (dbData) panel.innerHTML = renderDatabases(dbData);
+        }
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbRedisKey = e.target.closest('button[data-db-redis-key]');
+    if (dbRedisKey) {
+      dbRedisValue = null;
+      invoke('db_redis_get', {key: dbRedisKey.getAttribute('data-db-redis-key')}).then(function (res) {
+        if (!res.ok) showActionError(res.error || 'redis get 失败');
+        else {
+          dbRedisValue = res;
+          if (dbData) panel.innerHTML = renderDatabases(dbData);
+        }
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbFlush = e.target.closest('button[data-db-redis-flush]');
+    if (dbFlush) {
+      if (dbFlushConfirm !== '1') {
+        dbFlushConfirm = '1';
+        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        return;
+      }
+      dbFlushConfirm = '';
+      dbFlush.disabled = true;
+      invoke('db_redis_flush', {}).then(function (res) {
+        if (res.ok) {
+          dbRedisInfo = null;
+          dbRedisKeys = null;
+          dbRedisValue = null;
+          load('databases', true);
+        } else showActionError(res.error || res.output || 'FLUSHDB 失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbSqliteBtn = e.target.closest('button[data-db-sqlite-inspect]');
+    if (dbSqliteBtn) {
+      dbSqliteBtn.disabled = true;
+      invoke('db_sqlite_inspect', {path: dbSqlitePath}).then(function (res) {
+        if (!res.ok) showActionError(res.error || 'SQLite 检查失败');
+        else {
+          dbSqliteResult = res;
+          if (dbData) panel.innerHTML = renderDatabases(dbData);
+        }
       }, function (err) {
         showActionError(err.message);
       });
