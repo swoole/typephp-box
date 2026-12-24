@@ -73,6 +73,21 @@ function typephp_add_log_source(
         $source->size = (int)filesize($path);
     }
     $out[] = $source;
+    for ($n = 1; $n <= 5; $n++) {
+        $rotated = $path . '.' . $n;
+        if (!is_file($rotated) || isset($seen[$rotated])) {
+            continue;
+        }
+        $seen[$rotated] = 1;
+        $older = new LogSource();
+        $older->id = $id . '_rotated_' . $n;
+        $older->category = $category;
+        $older->label = $label . ' .' . $n;
+        $older->path = $rotated;
+        $older->exists = true;
+        $older->size = (int)filesize($rotated);
+        $out[] = $older;
+    }
 }
 
 /** Discover PHP error log and php-fpm error/access/slow logs for one installation. */

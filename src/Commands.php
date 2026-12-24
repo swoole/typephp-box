@@ -5,7 +5,7 @@
 function typephp_route(ModuleId $id, array $payload): array
 {
     return match ($id) {
-        ModuleId::Overview => typephp_cmd_app_info()->toPayload(),
+        ModuleId::Overview => typephp_cmd_overview(),
         ModuleId::PhpVersions => typephp_cmd_php_list(),
         ModuleId::Extensions => typephp_cmd_extension_list($payload),
         ModuleId::Fpm => typephp_cmd_fpm_status($payload),
@@ -24,6 +24,35 @@ function typephp_cmd_app_info(): AppInfo
     $info->phpVersion = (string)PHP_VERSION;
     $info->os = (string)PHP_OS_FAMILY;
     $info->installDir = $info->home . '/.typephp';
+    return $info;
+}
+
+/** Aggregate runtime status for the overview dashboard. */
+function typephp_cmd_overview(): array
+{
+    $info = typephp_cmd_app_info()->toPayload();
+    $installs = std::vector<PhpInstallation>();
+    typephp_scan_php_installs($installs);
+    $masters = std::map<string, int>();
+    typephp_scan_fpm_processes($masters);
+    $swooleEnabled = 0;
+    $fpmInstalls = 0;
+    foreach ($installs as $candidate) {
+        $swoole = typephp_probe_swoole($candidate, false);
+        if ($swoole->enabled) {
+            $swooleEnabled++;
+        }
+        $fpm = typephp_probe_fpm($candidate, $masters, false);
+        if ($fpm->fpmBinary !== '') {
+            $fpmInstalls++;
+        }
+    }
+    $logs = typephp_cmd_logs([]);
+    $info['php_installs'] = count($installs);
+    $info['swoole_enabled'] = $swooleEnabled;
+    $info['fpm_installs'] = $fpmInstalls;
+    $info['nginx'] = typephp_cmd_nginx_status();
+    $info['log_sources'] = count($logs['sources'] ?? []);
     return $info;
 }
 

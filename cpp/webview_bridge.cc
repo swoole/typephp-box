@@ -35,7 +35,7 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
         webview_eval(w, js.c_str());
-        if (++selftest_responses >= 15) {
+        if (++selftest_responses >= 16) {
             webview_quit(w);
         }
         return;
@@ -82,7 +82,8 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(){return window.typephp.invoke('fpm_stop',{});})"
             ".then(function(){return window.typephp.invoke('logs',{});})"
             ".then(function(){return window.typephp.invoke('logs',{path:'/opt/php-8.4'});})"
-            ".then(function(){return window.typephp.invoke('logs',{category:'nginx'});});});"
+            ".then(function(){return window.typephp.invoke('logs',{category:'nginx'});})"
+            ".then(function(){return window.typephp.invoke('logs',{source:'/var/log/nginx/error.log.1',lines:50});});});"
             "</script></body></html>");
     } else {
         webview_set_html(w, html.data());

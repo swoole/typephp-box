@@ -8,6 +8,7 @@
   var logSource = '';
   var logCategory = '';
   var logLines = 200;
+  var logFilter = '';
   var panel = document.getElementById('panel');
   var themeToggle = document.getElementById('theme-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -62,6 +63,29 @@
         (it.path === selectedPath ? ' selected' : '') + '>' +
         esc(it.name) + ' (' + esc(it.version) + ')</option>';
     }).join('');
+  }
+
+  function renderOverview(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    var nginx = data.nginx || {};
+    var cards = [
+      ['运行环境', esc(data.name || 'TypePHP FlyEnv') + ' v' + esc(data.version || '-') +
+        '<br>PHP ' + esc(data.php_version || '-') + ' · ' + esc(data.os || '-'), ''],
+      ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list'],
+      ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status'],
+      ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
+        (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status'],
+      ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status'],
+      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs']
+    ];
+    var html = cards.map(function (c) {
+      return '<button class="overview-card"' + (c[2] ? ' data-cmd="' + c[2] + '"' : '') + '>' +
+        '<span class="overview-title">' + c[0] + '</span>' +
+        '<span class="overview-value">' + c[1] + '</span></button>';
+    }).join('');
+    return '<div class="overview-grid">' + html + '</div>' +
+      '<div class="summary">安装目录: ' + esc(data.install_dir || '-') +
+      ' · HOME: ' + esc(data.home || '-') + '</div>';
   }
 
   function renderPhpList(data) {
@@ -306,13 +330,20 @@
       ? ' · Nginx ' + (data.nginx.running ? 'Running' : 'Stopped') +
         (data.nginx.conf_path ? ' (' + esc(data.nginx.conf_path) + ')' : '')
       : '';
+    var rawLines = String(data.content || '').split('\n');
+    var needle = logFilter.toLowerCase();
+    var shown = needle
+      ? rawLines.filter(function (line) { return line.toLowerCase().indexOf(needle) >= 0; })
+      : rawLines;
+    var counter = needle ? ' · 匹配 ' + shown.length + '/' + rawLines.length + ' 行' : '';
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') + nginxInfo +
-      ' · 当前: ' + esc(data.selected || '无') +
+      ' · 当前: ' + esc(data.selected || '无') + counter +
       ' <select class="log-lines" data-log-lines="1">' + linesOpts + '</select>' +
       ' <button class="mini-btn" data-log-refresh="1">刷新</button>' +
+      ' <input class="log-filter" data-log-filter="1" placeholder="过滤内容…" value="' + esc(logFilter) + '">' +
       ' <span style="margin-left:10px">' + catBtns + '</span></div>' +
       '<div class="log-toolbar">' + sourceBtns + '</div>' +
-      '<pre class="log-output">' + esc(data.content || '(空日志或未找到文件)') + '</pre>';
+      '<pre class="log-output">' + esc(shown.join('\n') || (needle ? '(无匹配行)' : '(空日志或未找到文件)')) + '</pre>';
   }
 
   function cmdPayload(cmd) {
@@ -327,7 +358,8 @@
 
   function render(data) {
     iniData = data;
-    if (current === 'php_list') panel.innerHTML = renderPhpList(data);
+    if (current === 'app_info') panel.innerHTML = renderOverview(data);
+    else if (current === 'php_list') panel.innerHTML = renderPhpList(data);
     else if (current === 'extension_list') panel.innerHTML = renderExtensions(data);
     else if (current === 'php_detail') panel.innerHTML = renderDetail(data);
     else if (current === 'nginx_status') panel.innerHTML = renderNginx(data);
@@ -392,6 +424,15 @@
         box.focus();
         box.setSelectionRange(caret, caret);
       }
+    } else if (e.target.matches('input[data-log-filter]')) {
+      logFilter = e.target.value;
+      var pos = e.target.selectionStart;
+      if (iniData) renderLogs(iniData);
+      var filterBox = panel.querySelector('input[data-log-filter]');
+      if (filterBox) {
+        filterBox.focus();
+        filterBox.setSelectionRange(pos, pos);
+      }
     }
   });
 
@@ -403,6 +444,11 @@
   });
 
   panel.addEventListener('click', function (e) {
+    var cmdBtn = e.target.closest('button[data-cmd]');
+    if (cmdBtn) {
+      select(cmdBtn.getAttribute('data-cmd'));
+      return;
+    }
     var logCat = e.target.closest('button[data-log-cat]');
     if (logCat) {
       logCategory = logCat.getAttribute('data-log-cat');
