@@ -1,0 +1,141 @@
+<?php
+
+#[Native]
+enum ExtensionState: string
+{
+    case Enabled = 'enabled';
+    case Disabled = 'disabled';
+}
+
+#[Native]
+final class PhpExtension
+{
+    public string $name = '';
+    public string $file = '';
+    public ExtensionState $state = ExtensionState::Disabled;
+    public string $source = '';
+    public bool $zend = false;
+
+    /** Convert to a Zend array only at the JSON IPC boundary. */
+    public function toPayload(): array
+    {
+        return [
+            'name' => $this->name,
+            'file' => $this->file,
+            'state' => $this->state->value,
+            'source' => $this->source,
+            'zend' => $this->zend,
+        ];
+    }
+}
+
+/** ini files that may declare extension= for one PHP installation. */
+function typephp_scan_ini_files(PhpInstallation $install): std::vector<string>
+{
+    $files = std::vector<string>();
+    if ($install->iniPath !== '') {
+        $files[] = $install->iniPath;
+    }
+    $scanDir = dirname($install->iniPath) . '/conf.d';
+    $extra = glob($scanDir . '/*.ini');
+    if (is_array($extra)) {
+        foreach ($extra as $file) {
+            if (is_file($file)) {
+                $files[] = $file;
+            }
+        }
+    }
+    return $files;
+}
+
+/** Parse `extension=name` / `zend_extension=name` from ini lines. */
+function typephp_ini_directive(string $line, string &$name): string
+{
+    $trimmed = trim($line);
+    if ($trimmed === '' || $trimmed[0] === ';' || $trimmed[0] === '#') {
+        return '';
+    }
+    $eq = strpos($trimmed, '=');
+    if ($eq === false) {
+        return '';
+    }
+    $key = trim(substr($trimmed, 0, $eq));
+    if ($key !== 'extension' && $key !== 'zend_extension') {
+        return '';
+    }
+    $name = trim(str_replace(['"', "'"], '', trim(substr($trimmed, $eq + 1))));
+    return $key;
+}
+
+/** Scan .so files in the active extension directory with ini enable state. */
+function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtension> $out): void
+{
+    if ($install->extensionDir === '') {
+        return;
+    }
+    $enabled = std::map<string, string>();
+    foreach (typephp_scan_ini_files($install) as $iniFile) {
+        $lines = explode("\n", (string)file_get_contents($iniFile));
+        foreach ($lines as $line) {
+            $name = '';
+            $key = typephp_ini_directive((string)$line, $name);
+            if ($key !== '' && $name !== '') {
+                $enabled[$name] = $iniFile;
+            }
+        }
+    }
+    $files = glob($install->extensionDir . '/*.so');
+    if (!is_array($files)) {
+        return;
+    }
+    foreach ($files as $file) {
+        $base = basename($file);
+        $name = substr($base, 0, strlen($base) - 3);
+        $ext = new PhpExtension();
+        $ext->name = $name;
+        $ext->file = $file;
+        $ext->zend = isset($enabled[$name]) && strpos((string)file_get_contents($enabled[$name]), 'zend_extension=' . $name) !== false;
+        if (isset($enabled[$name])) {
+            $ext->state = ExtensionState::Enabled;
+            $ext->source = $enabled[$name];
+        }
+        $out[] = $ext;
+    }
+}
+
+/** Rewrite one ini file, enabling or disabling an extension directive. */
+function typephp_toggle_ini_extension(string $iniFile, string $name, bool $enable): bool
+{
+    if ($iniFile === '' || !is_file($iniFile)) {
+        return false;
+    }
+    $content = (string)file_get_contents($iniFile);
+    $lines = preg_split('/\r?\n/', $content);
+    if (!is_array($lines)) {
+        return false;
+    }
+    $found = false;
+    $out = [];
+    foreach ($lines as $line) {
+        $extName = '';
+        $key = typephp_ini_directive((string)$line, $extName);
+        if ($key !== '' && $extName === $name) {
+            $found = true;
+            if ($enable) {
+                $out[] = ltrim((string)$line, " \t;");
+            } else {
+                $out[] = ';' . ltrim((string)$line, " \t;");
+            }
+        } else {
+            $out[] = (string)$line;
+        }
+    }
+    if (!$found && $enable) {
+        if (count($out) > 0 && $out[count($out) - 1] !== '') {
+            $out[] = '';
+        }
+        $out[] = 'extension=' . $name;
+    }
+    return file_put_contents($iniFile, implode("\n", $out) . "\n", LOCK_EX) !== false;
+}
+

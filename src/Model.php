@@ -1,0 +1,121 @@
+<?php
+
+/** Native enum used across AOT-only routing and navigation. */
+#[Native]
+enum ModuleId: string
+{
+    case Overview = 'app_info';
+    case PhpVersions = 'php_list';
+    case Extensions = 'extension_list';
+    case Fpm = 'fpm_status';
+    case PhpIni = 'phpini_get';
+    case RuntimeLibs = 'runtime_libs';
+    case Swoole = 'swoole_status';
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::Overview => '概览',
+            self::PhpVersions => 'PHP 版本',
+            self::Extensions => 'PHP 扩展',
+            self::Fpm => 'PHP-FPM',
+            self::PhpIni => 'php.ini',
+            self::RuntimeLibs => 'libphp / libphpx',
+            self::Swoole => 'Swoole',
+        };
+    }
+
+    public function ready(): bool
+    {
+        return $this === self::Overview || $this === self::PhpVersions;
+    }
+
+    public function group(): string
+    {
+        return match ($this) {
+            self::Overview => '系统',
+            self::PhpVersions, self::Fpm => 'Language & Runtime',
+            self::Extensions, self::PhpIni => '扩展与配置',
+            self::RuntimeLibs, self::Swoole => '运行时库',
+        };
+    }
+
+    public function icon(): string
+    {
+        return match ($this) {
+            self::PhpVersions, self::Fpm, self::Swoole => 'php',
+            self::Extensions, self::RuntimeLibs => 'extend',
+            self::Overview, self::PhpIni => 'config',
+        };
+    }
+}
+
+#[Native]
+final class AppInfo
+{
+    public string $name = 'TypePHP FlyEnv';
+    public string $version = '0.1.0';
+    public string $phpVersion = '';
+    public string $os = '';
+    public string $home = '';
+    public string $installDir = '';
+
+    /** Convert to a Zend array only at the JSON IPC boundary. */
+    public function toPayload(): array
+    {
+        return [
+            'name' => $this->name,
+            'version' => $this->version,
+            'php_version' => $this->phpVersion,
+            'os' => $this->os,
+            'home' => $this->home,
+            'install_dir' => $this->installDir,
+        ];
+    }
+}
+
+#[Native]
+final class ModuleInfo
+{
+    public ModuleId $id = ModuleId::Overview;
+    public string $description = '';
+    public bool $ready = false;
+}
+
+/** Native class holding std containers directly in its C++ layout. */
+#[Native]
+final class Navigation
+{
+    public std::array<ModuleId, 7> $order;
+    public std::vector<string> $labels;
+
+    public function __construct()
+    {
+        $i = 0;
+        foreach (ModuleId::cases() as $id) {
+            $this->order[$i] = $id;
+            $this->labels[] = $id->label();
+            $i++;
+        }
+    }
+
+    public function renderButtons(): string
+    {
+        $html = '';
+        $i = 0;
+        $group = '';
+        foreach ($this->order as $id) {
+            if ($id->group() !== $group) {
+                $group = $id->group();
+                $html .= '    <div class="nav-group">' . $group . "</div>\n";
+            }
+            $active = $i === 0 ? ' class="active"' : '';
+            $html .= '    <button data-cmd="' . $id->value . '"' . $active . '>'
+                . '<!--ICON:' . $id->icon() . '-->'
+                . '<span class="nav-label">' . $this->labels[$i] . '</span>'
+                . "</button>\n";
+            $i++;
+        }
+        return $html;
+    }
+}

@@ -1,0 +1,31 @@
+<?php
+
+function typephp_icon_data_uri(string $name): string
+{
+    $ext = $name === 'logo' ? 'png' : 'svg';
+    $mime = $name === 'logo' ? 'image/png' : 'image/svg+xml';
+    $file = __DIR__ . '/../ui/assets/' . $name . '.' . $ext;
+    $data = (string)file_get_contents($file);
+    return 'data:' . $mime . ';base64,' . base64_encode($data);
+}
+
+function main(): void
+{
+    $nav = new Navigation();
+    $html = (string)file_get_contents(__DIR__ . '/../ui/index.html');
+    $css = (string)file_get_contents(__DIR__ . '/../ui/style.css');
+    $js = (string)file_get_contents(__DIR__ . '/../ui/app.js');
+    $html = str_replace('<!--NAV-->', $nav->renderButtons(), $html);
+    $html = str_replace('/*__STYLE__*/', $css, $html);
+    $html = str_replace('/*__SCRIPT__*/', $js, $html);
+
+    $icons = ['logo', 'php', 'extend', 'config', 'refresh', 'more', 'Download'];
+    foreach ($icons as $icon) {
+        $html = str_replace(
+            '<!--ICON:' . $icon . '-->',
+            '<img class="icon" src="' . typephp_icon_data_uri($icon) . '" alt="">',
+            $html
+        );
+    }
+    webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
+}

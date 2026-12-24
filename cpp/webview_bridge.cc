@@ -1,0 +1,82 @@
+#include <phpx.h>
+#include "webview.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string>
+
+using namespace php;
+
+static std::string g_dispatcher;
+static bool g_selftest = false;
+
+static void typephp_dispatch_message(const char *request_json, void *userdata) {
+    static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
+    webview_t *w = static_cast<webview_t *>(userdata);
+    if (debug) {
+        printf("IPC_REQUEST=%s\n", request_json);
+        fflush(stdout);
+    }
+    if (w == NULL || g_dispatcher.empty()) {
+        return;
+    }
+    Variant response = call(getFunction(String(g_dispatcher.c_str())),
+                            {String(request_json)});
+    String text = response.toString();
+    std::string js = "window.typephp._resolve(";
+    js.append(text.data(), text.length());
+    js.append(");");
+    if (debug) {
+        printf("IPC_EVAL=%s\n", js.c_str());
+        fflush(stdout);
+    }
+    if (g_selftest) {
+        static int selftest_responses = 0;
+        printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
+        fflush(stdout);
+        webview_eval(w, js.c_str());
+        if (++selftest_responses >= 4) {
+            webview_quit(w);
+        }
+        return;
+    }
+    webview_eval(w, js.c_str());
+}
+
+Int php_webview_open(String title, String html, Int width, Int height,
+                     String dispatcher) {
+    g_dispatcher = std::string(dispatcher.data(), dispatcher.length());
+    g_selftest = getenv("TYPEPHP_WEBVIEW_SELFTEST") != NULL;
+    if (g_selftest) {
+        Variant report = call(getFunction(String("typephp_selftest")), {});
+        String text = report.toString();
+        printf("SELFTEST_NATIVE=%.*s\n", static_cast<int>(text.length()), text.data());
+        Variant list = call(getFunction(String("typephp_dispatch")),
+                            {String("{\"id\":2,\"cmd\":\"php_list\",\"payload\":{}}")});
+        String list_text = list.toString();
+        printf("SELFTEST_PHP_LIST=%.*s\n", static_cast<int>(list_text.length()), list_text.data());
+        fflush(stdout);
+    }
+    webview_t *w = webview_create(0, NULL);
+    if (w == NULL) {
+        return 0;
+    }
+    webview_set_title(w, title.data());
+    webview_set_size(w, static_cast<int>(width), static_cast<int>(height), 1);
+    if (g_selftest) {
+        webview_set_html(w,
+            "<html><body>selftest<script>"
+            "window.addEventListener('DOMContentLoaded',function(){"
+            "window.typephp.invoke('app_info',{})"
+            ".then(function(){return window.typephp.invoke('php_list',{});})"
+            ".then(function(){return window.typephp.invoke('extension_list',{});})"
+            ".then(function(){return window.typephp.invoke('php_detail',{});});});"
+            "</script></body></html>");
+    } else {
+        webview_set_html(w, html.data());
+    }
+    webview_bind(w, "typephp", typephp_dispatch_message, w);
+    webview_run(w);
+    webview_destroy(w);
+    return 1;
+}
