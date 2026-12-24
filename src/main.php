@@ -34,14 +34,31 @@ function main(): void
     $html = str_replace('/*__STYLE__*/', $css, $html);
     $html = str_replace('/*__SCRIPT__*/', $js, $html);
 
-    $icons = ['logo', 'php', 'extend', 'config', 'refresh', 'more', 'Download'];
+    $icons = [
+        'logo', 'module-icon', 'log', 'php', 'code', 'php-icon', 'nginx', 'extend',
+        'config', 'link', 'swoole-cli', 'podman', 'host', 'Download', 'mysql',
+        'play', 'stop', 'edit', 'delete', 'trash', 'save', 'add', 'close', 'back',
+        'eye', 'eye-slash', 'terminal', 'fileinfo', 'env', 'tool', 'process',
+        'expand', 'goback', 'ok', 'question', 'icon_refresh', 'nodejs', 'java',
+        'Golang', 'rust', 'python', 'Ruby', 'perl', 'zig', 'flutter', 'deno',
+        'bun', 'dotnet', 'erlang-logo', 'mariaDB', 'postgresql', 'redis',
+        'Mongodb', 'clickhouse', 'minio', 'apache', 'caddy', 'frankenphp', 'more',
+    ];
+    $iconMap = [];
     foreach ($icons as $icon) {
+        $uri = typephp_icon_data_uri($icon);
+        $iconMap[$icon] = $uri;
         $html = str_replace(
             '<!--ICON:' . $icon . '-->',
-            '<img class="icon" src="' . typephp_icon_data_uri($icon) . '" alt="">',
+            '<img class="icon" src="' . $uri . '" alt="">',
             $html
         );
     }
+    $html = str_replace(
+        '/*__ICONS__*/',
+        '<script>window.typephpIcons=' . (string)json_encode($iconMap) . ';</script>',
+        $html
+    );
     typephp_preload_cache();
     webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
 }

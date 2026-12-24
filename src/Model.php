@@ -72,10 +72,20 @@ enum ModuleId: string
     public function icon(): string
     {
         return match ($this) {
-            self::PhpVersions, self::Fpm, self::Swoole => 'php',
-            self::Extensions, self::RuntimeLibs, self::Runtimes, self::Docker => 'extend',
-            self::Overview, self::PhpIni, self::Logs, self::Nginx, self::Systemd, self::Databases => 'config',
+            self::Overview => 'module-icon',
+            self::Logs => 'log',
+            self::PhpVersions => 'php',
+            self::Runtimes => 'code',
+            self::Fpm => 'php-icon',
+            self::Nginx => 'nginx',
+            self::Extensions => 'extend',
+            self::PhpIni => 'config',
+            self::RuntimeLibs => 'link',
+            self::Swoole => 'swoole-cli',
+            self::Docker => 'podman',
+            self::Systemd => 'host',
             self::Apt => 'Download',
+            self::Databases => 'mysql',
         };
     }
 }

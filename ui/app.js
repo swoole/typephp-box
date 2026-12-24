@@ -43,7 +43,10 @@
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
-    if (themeToggle) themeToggle.textContent = theme === 'light' ? '暗黑' : '明亮';
+    if (themeToggle) {
+      var label = themeToggle.querySelector('.theme-label');
+      if (label) label.textContent = theme === 'light' ? '暗黑' : '明亮';
+    }
     try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
     try {
       if (window.typephp && window.typephp.invoke) {
@@ -76,6 +79,31 @@
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
   }
+
+  function icon(name, cls) {
+    var src = (window.typephpIcons || {})[name];
+    return src ? '<img class="icon ' + (cls || '') + '" src="' + src + '" alt="">' : '';
+  }
+
+  function btn(iconName, label, attrs, cls) {
+    return '<button class="mini-btn' + (cls ? ' ' + cls : '') + '"' + (attrs || '') + '>' +
+      icon(iconName) + esc(label) + '</button>';
+  }
+
+  var LANG_ICONS = {
+    node: 'nodejs', deno: 'deno', bun: 'bun', typescript: 'nodejs',
+    java: 'java', kotlin: 'java', scala: 'java', groovy: 'java',
+    go: 'Golang', rust: 'rust', python: 'python', php: 'php',
+    ruby: 'Ruby', perl: 'perl', lua: 'code', zig: 'zig', nim: 'code',
+    crystal: 'code', dart: 'flutter', flutter: 'flutter', swift: 'code',
+    elixir: 'erlang-logo', erlang: 'erlang-logo', haskell: 'code',
+    ocaml: 'code', clojure: 'code', dotnet: 'dotnet', julia: 'code',
+    r: 'code', tcl: 'code', cpp: 'code', shell: 'terminal'
+  };
+  var DB_ICONS = {
+    mysql: 'mysql', postgres: 'postgresql', redis: 'redis', mongo: 'Mongodb',
+    clickhouse: 'clickhouse', sqlite: 'fileinfo', duckdb: 'fileinfo'
+  };
 
   function badge(on, text, style) {
     return on
@@ -120,28 +148,28 @@
       return (it.installed ? '✓ ' : '× ') + it.label + (it.version ? ' ' + it.version : '');
     }).join(' · ');
     var cards = [
-      ['系统', esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), ''],
-      ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', ''],
+      ['系统', esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), '', 'module-icon'],
+      ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', '', 'process'],
       ['内存', esc(mem.used_human || '-') + ' / ' + esc(mem.total_human || '-') +
-        (mem.used_percent ? ' (' + mem.used_percent + '%)' : ''), ''],
+        (mem.used_percent ? ' (' + mem.used_percent + '%)' : ''), '', 'module-icon'],
       ['Uptime / Load', esc(up.human || '-') + '<br>' +
-        esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), ''],
-      ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list'],
-      ['语言运行时', langText || '-', 'runtimes'],
-      ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status'],
+        esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), '', 'expand'],
+      ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list', 'php'],
+      ['语言运行时', langText || '-', 'runtimes', 'code'],
+      ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status', 'php-icon'],
       ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
-        (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status'],
-      ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status'],
-      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs'],
-      ['Docker', '容器与镜像管理', 'docker'],
-      ['Systemd', '服务状态与启停', 'systemd'],
-      ['apt', '软件包与升级管理', 'apt'],
-      ['数据库', '检测数据库客户端与服务', 'databases'],
-      ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '']
+        (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status', 'nginx'],
+      ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status', 'swoole-cli'],
+      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs', 'log'],
+      ['Docker', '容器与镜像管理', 'docker', 'podman'],
+      ['Systemd', '服务状态与启停', 'systemd', 'host'],
+      ['apt', '软件包与升级管理', 'apt', 'Download'],
+      ['数据库', '检测数据库客户端与服务', 'databases', 'mysql'],
+      ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '', 'env']
     ];
     var html = cards.map(function (c) {
       return '<button class="overview-card"' + (c[2] ? ' data-cmd="' + c[2] + '"' : '') + '>' +
-        '<span class="overview-title">' + c[0] + '</span>' +
+        '<span class="overview-title">' + icon(c[3]) + esc(c[0]) + '</span>' +
         '<span class="overview-value">' + c[1] + '</span></button>';
     }).join('');
     var sysFields = [
@@ -208,7 +236,7 @@
         return '<div><code>' + esc(e.name) + '=' + esc(e.value) + '</code></div>';
       }).join('');
       return '<div class="overview-card runtime-card">' +
-        '<span class="overview-title">' + esc(it.label) + '</span>' +
+        '<span class="overview-title">' + icon(LANG_ICONS[it.id] || 'code') + esc(it.label) + '</span>' +
         '<span class="overview-value">' + esc(it.version || '-') + '</span>' +
         '<div class="path" title="' + esc(it.path || '') + '">' + esc(it.path || 'not found') + '</div>' +
         (tools ? '<div class="runtime-extra">' + tools + '</div>' : '') +
@@ -256,12 +284,13 @@
     var rows = items.map(function (it) {
       var on = it.state === 'enabled';
       return '<tr>' +
-        '<td><button class="link-btn" data-ext-detail="' + esc(it.name) + '"><strong>' + esc(it.name) + '</strong></button></td>' +
+        '<td><button class="link-btn" data-ext-detail="' + esc(it.name) + '">' +
+          icon('extend') + '<strong>' + esc(it.name) + '</strong></button></td>' +
         '<td>' + badge(on, on ? 'Enabled' : 'Disabled', on ? 'on' : 'info') + '</td>' +
         '<td>' + (it.zend ? 'zend_extension' : 'extension') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source || '-') + '</td>' +
-        '<td><button class="mini-btn" data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '">' +
-          (on ? 'Disable' : 'Enable') + '</button></td>' +
+        '<td>' + btn(on ? 'stop' : 'play', on ? 'Disable' : 'Enable',
+          ' data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '"') + '</td>' +
         '</tr>';
     }).join('');
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
@@ -277,7 +306,7 @@
     }).join('');
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       ' · <strong>' + esc(data.name) + '</strong> · php --ri ' + esc(data.name) +
-      ' <button class="mini-btn" data-ext-back="1">返回扩展列表</button></div>' +
+      ' ' + btn('back', '返回扩展列表', ' data-ext-back="1"') + '</div>' +
       (rows ? '<table class="detail">' + rows + '</table>' : '') +
       '<pre class="raw-output">' + esc(data.raw || '(no output)') + '</pre>';
   }
@@ -313,9 +342,9 @@
         ? '<input class="ini-input" data-ini-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
         : '<code>' + esc(it.value) + '</code>';
       var actionCell = editing
-        ? '<button class="mini-btn" data-ini-save="' + esc(it.key) + '">Save</button> ' +
-          '<button class="mini-btn" data-ini-cancel="1">Cancel</button>'
-        : '<button class="mini-btn" data-ini-edit="' + esc(it.key) + '">Edit</button>';
+        ? btn('save', 'Save', ' data-ini-save="' + esc(it.key) + '"') + ' ' +
+          btn('close', 'Cancel', ' data-ini-cancel="1"')
+        : btn('edit', 'Edit', ' data-ini-edit="' + esc(it.key) + '"');
       return '<tr data-source="' + esc(it.source || '') + '">' +
         '<td><strong>' + esc(it.key) + '</strong></td>' +
         '<td>' + valueCell + '</td>' +
@@ -385,16 +414,14 @@
   function renderFpm(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     var controls = data.fpm_binary
-      ? (data.running
-          ? '<button class="mini-btn" data-fpm-stop="1">Stop</button>'
-          : '<button class="mini-btn" data-fpm-start="1">Start</button>')
+      ? (data.running ? btn('stop', 'Stop', ' data-fpm-stop="1"') : btn('play', 'Start', ' data-fpm-start="1"'))
       : '';
     var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       ' · ' + badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
       (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
       ' · ' + esc(data.fpm_binary || 'no php-fpm binary') +
       (controls ? ' ' + controls : '') +
-      ' <button class="mini-btn" data-open-logs="fpm">查看 FPM 日志</button></div>';
+      ' ' + btn('log', '查看 FPM 日志', ' data-open-logs="fpm"') + '</div>';
     var fields = [
       ['FPM Binary', data.fpm_binary], ['php-fpm.conf', data.conf_path],
       ['Pool Conf', data.pool_conf_path], ['Running', data.running ? 'yes' : 'no'],
@@ -426,9 +453,9 @@
         ? '<input class="ini-input" data-fpm-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
         : '<code>' + esc(it.value) + '</code>';
       var actionCell = editing
-        ? '<button class="mini-btn" data-fpm-save="' + esc(it.key) + '">Save</button> ' +
-          '<button class="mini-btn" data-fpm-cancel="1">Cancel</button>'
-        : '<button class="mini-btn" data-fpm-edit="' + esc(it.key) + '">Edit</button>';
+        ? btn('save', 'Save', ' data-fpm-save="' + esc(it.key) + '"') + ' ' +
+          btn('close', 'Cancel', ' data-fpm-cancel="1"')
+        : btn('edit', 'Edit', ' data-fpm-edit="' + esc(it.key) + '"');
       return '<tr data-source="' + esc(it.source || '') + '">' +
         '<td><strong>' + esc(it.key) + '</strong></td>' +
         '<td>' + valueCell + '</td>' +
@@ -454,7 +481,7 @@
     var summary = '<div class="summary">Nginx · ' +
       badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
       (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
-      ' <button class="mini-btn" data-open-logs="nginx">查看 Nginx 日志</button></div>';
+      ' ' + btn('log', '查看 Nginx 日志', ' data-open-logs="nginx"') + '</div>';
     var fields = [
       ['Binary', data.binary], ['nginx.conf', data.conf_path],
       ['Running', data.running ? 'yes' : 'no'],
@@ -471,10 +498,10 @@
 
   function renderLogs(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var cats = [['', '全部'], ['nginx', 'Nginx'], ['fpm', 'PHP-FPM'], ['php', 'PHP']];
+    var cats = [['', '全部', 'log'], ['nginx', 'Nginx', 'nginx'], ['fpm', 'PHP-FPM', 'php-icon'], ['php', 'PHP', 'php']];
     var catBtns = cats.map(function (c) {
       return '<button class="mini-btn log-cat' + (logCategory === c[0] ? ' active' : '') +
-        '" data-log-cat="' + c[0] + '">' + c[1] + '</button>';
+        '" data-log-cat="' + c[0] + '">' + icon(c[2]) + c[1] + '</button>';
     }).join(' ');
     var sources = (data.sources || []).filter(function (it) {
       return !logCategory || it.category === logCategory;
@@ -482,7 +509,7 @@
     var sourceBtns = sources.map(function (it) {
       var active = it.path === data.selected;
       return '<button class="log-source' + (active ? ' active' : '') + '" data-log-source="' + esc(it.path) + '">' +
-        '<strong>' + esc(it.label) + '</strong>' +
+        '<strong>' + icon('log', 'table-icon') + esc(it.label) + '</strong>' +
         '<span class="log-cat-tag">' + esc(String(it.category || 'php').toUpperCase()) + '</span>' +
         (it.exists ? '' : ' <span class="log-missing">missing</span>') +
         '<span class="log-path" title="' + esc(it.path) + '">' + esc(it.path) + '</span></button>';
@@ -503,7 +530,7 @@
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') + nginxInfo +
       ' · 当前: ' + esc(data.selected || '无') + counter +
       ' <select class="log-lines" data-log-lines="1">' + linesOpts + '</select>' +
-      ' <button class="mini-btn" data-log-refresh="1">刷新</button>' +
+      ' ' + btn('icon_refresh', '刷新', ' data-log-refresh="1"') +
       ' <input class="log-filter" data-log-filter="1" placeholder="过滤内容…" value="' + esc(logFilter) + '">' +
       ' <span style="margin-left:10px">' + catBtns + '</span></div>' +
       '<div class="log-toolbar">' + sourceBtns + '</div>' +
@@ -519,10 +546,8 @@
     var tabs = '<div class="summary">' +
       badge(data.available, data.available ? 'Docker ' + esc(data.version || '') : 'Docker 未安装', data.available ? 'on' : 'info') +
       ' · 容器 ' + containers.length + '（运行 ' + running + '） · 镜像 ' + images.length +
-      ' <button class="mini-btn' + (dockerView === 'containers' ? ' active' : '') +
-      '" data-docker-view="containers">容器</button>' +
-      ' <button class="mini-btn' + (dockerView === 'images' ? ' active' : '') +
-      '" data-docker-view="images">镜像</button>' +
+      ' ' + btn('podman', '容器', ' data-docker-view="containers"', dockerView === 'containers' ? 'active' : '') +
+      ' ' + btn('module-icon', '镜像', ' data-docker-view="images"', dockerView === 'images' ? 'active' : '') +
       (data.error ? '<br>' + esc(data.error) : '') + '</div>';
     if (dockerView === 'logs') {
       var opts = [50, 100, 200, 500, 1000].map(function (n) {
@@ -536,18 +561,16 @@
       var counter = needle ? ' · 匹配 ' + shown.length + '/' + rawLines.length + ' 行' : '';
       return tabs + '<div class="summary">容器 <strong>' + esc(dockerLogsTarget) + '</strong>' + counter +
         ' <select class="log-lines" data-docker-log-lines="1">' + opts + '</select>' +
-        ' <button class="mini-btn" data-docker-logs-refresh="1">刷新</button>' +
+        ' ' + btn('icon_refresh', '刷新', ' data-docker-logs-refresh="1"') +
         ' <input class="log-filter" data-docker-log-filter="1" placeholder="过滤日志…" value="' + esc(dockerLogFilter) + '"></div>' +
         '<pre class="log-output">' + esc(shown.join('\n') || '(无日志输出)') + '</pre>';
     }
     if (dockerView === 'images') {
       var pruneBtns = '<div class="summary">' +
-        '<button class="mini-btn' + (dockerPruneConfirm === 'dangling' ? ' active' : '') +
-        '" data-docker-prune="dangling">' +
-        (dockerPruneConfirm === 'dangling' ? '确认清理悬空镜像?' : '清理悬空镜像') + '</button> ' +
-        '<button class="mini-btn' + (dockerPruneConfirm === 'unused' ? ' active' : '') +
-        '" data-docker-prune="unused">' +
-        (dockerPruneConfirm === 'unused' ? '确认清理所有未使用镜像?' : '清理所有未使用镜像') + '</button>' +
+        btn('trash', dockerPruneConfirm === 'dangling' ? '确认清理悬空镜像?' : '清理悬空镜像',
+          ' data-docker-prune="dangling"', dockerPruneConfirm === 'dangling' ? 'active danger' : 'danger') + ' ' +
+        btn('trash', dockerPruneConfirm === 'unused' ? '确认清理所有未使用镜像?' : '清理所有未使用镜像',
+          ' data-docker-prune="unused"', dockerPruneConfirm === 'unused' ? 'active danger' : 'danger') +
         ' <span class="log-missing">删除操作不可撤销，需二次确认</span></div>';
       var imgRows = images.map(function (it) {
         var ref = it.repository !== '<none>' && it.tag !== '<none>'
@@ -555,18 +578,19 @@
         return '<tr><td><strong>' + esc(it.repository) + '</strong></td>' +
           '<td>' + esc(it.tag) + '</td><td><code>' + esc(it.id) + '</code></td>' +
           '<td>' + esc(it.size) + '</td>' +
-          '<td class="action"><button class="mini-btn" data-docker-image-remove="' + esc(ref) + '">Remove</button></td></tr>';
+          '<td class="action">' + btn('trash', 'Remove', ' data-docker-image-remove="' + esc(ref) + '"', 'danger') + '</td></tr>';
       }).join('') || '<tr><td colspan="5">无镜像</td></tr>';
       return tabs + pruneBtns +
         '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>Size</th><th>Action</th></tr></thead><tbody>' +
         imgRows + '</tbody></table>';
     }
     var rows = containers.map(function (it) {
+      var targetAttr = ' data-target="' + esc(it.name) + '"';
       var ctl = (it.state === 'running'
-        ? '<button class="mini-btn" data-docker-ctrl="stop" data-target="' + esc(it.name) + '">Stop</button> ' +
-          '<button class="mini-btn" data-docker-ctrl="restart" data-target="' + esc(it.name) + '">Restart</button>'
-        : '<button class="mini-btn" data-docker-ctrl="start" data-target="' + esc(it.name) + '">Start</button>') +
-        ' <button class="mini-btn" data-docker-logs="' + esc(it.name) + '">Logs</button>';
+        ? btn('stop', 'Stop', ' data-docker-ctrl="stop"' + targetAttr) + ' ' +
+          btn('icon_refresh', 'Restart', ' data-docker-ctrl="restart"' + targetAttr)
+        : btn('play', 'Start', ' data-docker-ctrl="start"' + targetAttr)) +
+        ' ' + btn('log', 'Logs', ' data-docker-logs="' + esc(it.name) + '"');
       return '<tr><td><strong>' + esc(it.name) + '</strong><br><code>' + esc(it.id) + '</code></td>' +
         '<td>' + esc(it.image) + '</td>' +
         '<td>' + badge(it.state === 'running', esc(it.status), it.state === 'running' ? 'on' : 'info') + '</td>' +
@@ -594,20 +618,16 @@
       ' · 系统服务 ' + (counts.total || 0) + '（运行 ' + (counts.running || 0) + '，失败 ' + (counts.failed || 0) + '）' +
       ' · 用户服务 ' + (counts.user || 0) +
       (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>') +
-      ' <button class="mini-btn' + (systemdScope === 'system' ? ' active' : '') +
-      '" data-systemd-scope="system">System</button>' +
-      ' <button class="mini-btn' + (systemdScope === 'user' ? ' active' : '') +
-      '" data-systemd-scope="user">User</button>' +
+      ' ' + btn('host', 'System', ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
+      ' ' + btn('tool', 'User', ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '') +
       ' <input class="ini-search" data-systemd-search="1" placeholder="筛选服务…" value="' + esc(systemdFilter) + '"></div>';
     var rows = shown.map(function (it) {
       var active = it.sub === 'running' || it.active === 'active';
+      var unitAttrs = ' data-unit="' + esc(it.unit) + '" data-scope="' + esc(it.scope) + '"';
       var ctl = (active
-        ? '<button class="mini-btn" data-service-ctrl="stop" data-unit="' + esc(it.unit) +
-          '" data-scope="' + esc(it.scope) + '">Stop</button> '
-        : '<button class="mini-btn" data-service-ctrl="start" data-unit="' + esc(it.unit) +
-          '" data-scope="' + esc(it.scope) + '">Start</button> ') +
-        '<button class="mini-btn" data-service-ctrl="restart" data-unit="' + esc(it.unit) +
-        '" data-scope="' + esc(it.scope) + '">Restart</button>';
+        ? btn('stop', 'Stop', ' data-service-ctrl="stop"' + unitAttrs) + ' '
+        : btn('play', 'Start', ' data-service-ctrl="start"' + unitAttrs) + ' ') +
+        btn('icon_refresh', 'Restart', ' data-service-ctrl="restart"' + unitAttrs);
       return '<tr><td><strong>' + esc(it.unit) + '</strong></td>' +
         '<td>' + badge(active, esc(it.active + ' / ' + it.sub), active ? 'on' : 'info') + '</td>' +
         '<td>' + esc(it.load) + '</td>' +
@@ -627,22 +647,19 @@
       ' · 已安装 ' + (data.installed_total || 0) + '（列表 ' + (data.packages || []).length + '）' +
       ' · 可升级 ' + (data.upgradable || []).length +
       (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
-      ' <button class="mini-btn' + (aptView === 'installed' ? ' active' : '') +
-      '" data-apt-view="installed">已安装</button>' +
-      ' <button class="mini-btn' + (aptView === 'upgradable' ? ' active' : '') +
-      '" data-apt-view="upgradable">可升级</button>' +
-      ' <button class="mini-btn' + (aptView === 'search' ? ' active' : '') +
-      '" data-apt-view="search">搜索</button></div>';
+      ' ' + btn('module-icon', '已安装', ' data-apt-view="installed"', aptView === 'installed' ? 'active' : '') +
+      ' ' + btn('Download', '可升级', ' data-apt-view="upgradable"', aptView === 'upgradable' ? 'active' : '') +
+      ' ' + btn('tool', '搜索', ' data-apt-view="search"', aptView === 'search' ? 'active' : '') + '</div>';
     if (aptView === 'upgradable') {
       var upRows = (data.upgradable || []).map(function (it) {
         return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
           '<td>' + esc(it.installed || '-') + '</td>' +
           '<td>' + esc(it.candidate) + '</td>' +
-          '<td><button class="mini-btn" data-apt-ctrl="install" data-package="' + esc(it.name) + '">Upgrade</button></td></tr>';
+          '<td>' + btn('Download', 'Upgrade', ' data-apt-ctrl="install" data-package="' + esc(it.name) + '"') + '</td></tr>';
       }).join('') || '<tr><td colspan="4">无可升级包（如列表为空请先更新索引）</td></tr>';
       return tabs + '<div class="summary">' +
-        '<button class="mini-btn" data-apt-ctrl="update">apt update</button> ' +
-        '<button class="mini-btn" data-apt-ctrl="upgrade">apt upgrade -y</button></div>' +
+        btn('icon_refresh', 'apt update', ' data-apt-ctrl="update"') + ' ' +
+        btn('Download', 'apt upgrade -y', ' data-apt-ctrl="upgrade"') + '</div>' +
         '<table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Action</th></tr></thead><tbody>' +
         upRows + '</tbody></table>';
     }
@@ -650,12 +667,12 @@
       var searchRows = (aptSearchResults || []).map(function (it) {
         return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
           '<td>' + esc(it.description) + '</td>' +
-          '<td class="action"><button class="mini-btn" data-apt-ctrl="install" data-package="' +
-          esc(it.name) + '">Install</button></td></tr>';
+          '<td class="action">' + btn('Download', 'Install', ' data-apt-ctrl="install" data-package="' +
+          esc(it.name) + '"') + '</td></tr>';
       }).join('') || '<tr><td colspan="3">输入关键词后点击 Search</td></tr>';
       return tabs + '<div class="summary">' +
         '<input class="ini-search" data-apt-query="1" placeholder="包名关键词…" value="' + esc(aptQuery) + '">' +
-        ' <button class="mini-btn" data-apt-do-search="1">Search</button></div>' +
+        ' ' + btn('tool', 'Search', ' data-apt-do-search="1"') + '</div>' +
         '<table><thead><tr><th>Package</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
         searchRows + '</tbody></table>';
     }
@@ -669,8 +686,8 @@
       return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
         '<td>' + esc(it.version) + '</td>' +
         '<td>' + esc(it.description) + '</td>' +
-        '<td class="action"><button class="mini-btn" data-apt-ctrl="remove" data-package="' +
-        esc(it.name) + '">Remove</button></td></tr>';
+        '<td class="action">' + btn('trash', 'Remove', ' data-apt-ctrl="remove" data-package="' +
+        esc(it.name) + '"', 'danger') + '</td></tr>';
     }).join('') || '<tr><td colspan="4">无匹配包</td></tr>';
     return tabs + '<div class="summary"><input class="ini-search" data-apt-filter="1" placeholder="筛选已安装包…" value="' +
       esc(aptFilter) + '"></div>' +
@@ -699,12 +716,12 @@
       ? '<div class="summary">Key: <strong>' + esc(dbRedisValue.key) + '</strong></div>' +
         '<pre class="raw-output">' + esc(dbRedisValue.value || '(empty)') + '</pre>'
       : '';
-    return '<div class="summary">Redis 管理 · localhost:6379 ' +
-      '<button class="mini-btn" data-db-redis-refresh="1">刷新</button> ' +
-      '<button class="mini-btn' + (dbFlushConfirm === '1' ? ' active' : '') +
-      '" data-db-redis-flush="1">' + (dbFlushConfirm === '1' ? '确认清空当前库?' : 'FLUSHDB') + '</button> ' +
+    return '<div class="summary">' + icon('redis', 'table-icon') + 'Redis 管理 · localhost:6379 ' +
+      btn('icon_refresh', '刷新', ' data-db-redis-refresh="1"') + ' ' +
+      btn('trash', dbFlushConfirm === '1' ? '确认清空当前库?' : 'FLUSHDB',
+        ' data-db-redis-flush="1"', dbFlushConfirm === '1' ? 'active danger' : 'danger') + ' ' +
       '<input class="ini-search" data-db-redis-pattern="1" placeholder="KEYS 通配模式…" value="' + esc(dbRedisPattern) + '">' +
-      ' <button class="mini-btn" data-db-redis-keys="1">查询 Keys</button></div>' +
+      ' ' + btn('tool', '查询 Keys', ' data-db-redis-keys="1"') + '</div>' +
       (metricRows ? '<table class="detail">' + metricRows + '</table>' : '') +
       '<div class="summary">Keys' + dbsize + '（最多显示 100 项）</div>' +
       '<div class="log-toolbar">' + keyBtns + '</div>' + valBlock;
@@ -716,9 +733,9 @@
       ? '<div class="summary">表: ' + esc((res.tables || []).join(', ') || '(空库)') + '</div>' +
         '<pre class="raw-output">' + esc(res.schema || '(无 schema)') + '</pre>'
       : '';
-    return '<div class="summary">SQLite 文件检查（只读）' +
+    return '<div class="summary">' + icon('fileinfo', 'table-icon') + 'SQLite 文件检查（只读）' +
       ' <input class="ini-search" data-db-sqlite-path="1" placeholder="/path/to/app.db" value="' + esc(dbSqlitePath) + '">' +
-      ' <button class="mini-btn" data-db-sqlite-inspect="1">查看 Schema</button></div>' + schemaBlock;
+      ' ' + btn('fileinfo', '查看 Schema', ' data-db-sqlite-inspect="1"') + '</div>' + schemaBlock;
   }
 
   function renderDatabases(data) {
@@ -727,7 +744,7 @@
     var items = data.items || [];
     var containers = data.containers || [];
     var rows = items.map(function (it) {
-      return '<tr><td><strong>' + esc(it.label) + '</strong></td>' +
+      return '<tr><td><strong>' + icon(DB_ICONS[it.id] || 'fileinfo', 'table-icon') + esc(it.label) + '</strong></td>' +
         '<td>' + (it.client ? '<code>' + esc(it.client) + '</code>' : '-') + '</td>' +
         '<td>' + esc(it.client_version || '-') + '</td>' +
         '<td>' + (it.port ? esc(it.port) + (it.listening ? ' · 监听中' : ' · 未监听') : '本地文件') + '</td>' +
@@ -740,7 +757,7 @@
       rows + '</tbody></table>';
     if (containers.length) {
       var crows = containers.map(function (c) {
-        return '<tr><td><strong>' + esc(c.name) + '</strong></td><td>' + esc(c.image) + '</td>' +
+        return '<tr><td><strong>' + icon('podman', 'table-icon') + esc(c.name) + '</strong></td><td>' + esc(c.image) + '</td>' +
           '<td class="path">' + esc(c.ports || '-') + '</td></tr>';
       }).join('');
       html += '<div class="summary">数据库容器（Docker）</div>' +
