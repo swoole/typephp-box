@@ -39,7 +39,7 @@ function typephp_probe_bin_map(array $names): array
     }
     $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
         'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
-    $out = (string)shell_exec(typephp_timeout_cmd('10s') . '/bin/sh -c ' . escapeshellarg($loop));
+    $out = (string)shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
     $found = [];
     foreach (explode("\n", $out) as $line) {
         $eq = strpos($line, '=');
@@ -54,7 +54,7 @@ function typephp_probe_bin_map(array $names): array
 function typephp_probe_version(string $binPath, string $template): string
 {
     $cmd = str_replace('%s', escapeshellarg($binPath), $template);
-    return typephp_probe_first_line(typephp_timeout_cmd('3s') . $cmd);
+    return typephp_probe_first_line(typephp_timeout_cmd('3s', $cmd));
 }
 
 /** Catalog of runtime families to look for; only detected ones are reported. */

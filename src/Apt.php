@@ -8,7 +8,7 @@ function typephp_brew_outdated(): array
         return [];
     }
     $out = (string)shell_exec(
-        typephp_timeout_cmd('20s') . escapeshellarg($bin) . ' outdated --formula 2>/dev/null'
+        typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
     );
     $items = [];
     foreach (explode("\n", $out) as $line) {
@@ -33,7 +33,7 @@ function typephp_brew_installed(): array
         return ['binary' => '', 'total' => 0, 'packages' => []];
     }
     $out = (string)shell_exec(
-        typephp_timeout_cmd('15s') . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null'
+        typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
     );
     $packages = [];
     foreach (explode("\n", $out) as $line) {
@@ -53,7 +53,7 @@ function typephp_brew_installed(): array
 /** Parse `apt list --upgradable` output into structured rows. */
 function typephp_apt_upgradable(): array
 {
-    $out = (string)shell_exec(typephp_timeout_cmd('20s') . 'apt list --upgradable 2>&1');
+    $out = (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'));
     $items = [];
     foreach (explode("\n", $out) as $line) {
         $line = trim((string)$line);
@@ -112,7 +112,7 @@ function typephp_cmd_apt(array $payload): array
     $installed = 0;
     $packages = [];
     if ($dpkg !== '') {
-        $list = (string)shell_exec(typephp_timeout_cmd('15s') . escapeshellarg($dpkg) . ' -l 2>/dev/null');
+        $list = (string)shell_exec(typephp_timeout_cmd('15s', escapeshellarg($dpkg) . ' -l 2>/dev/null'));
         foreach (explode("\n", $list) as $line) {
             if (strpos($line, 'ii') !== 0) {
                 continue;
@@ -169,7 +169,9 @@ function typephp_apt_mutate(array $payload, string $kind): array
             $verb = $kind === 'remove' ? 'uninstall' : 'install';
             $cmd = escapeshellarg($brew) . ' ' . $verb . ' --formula ' . escapeshellarg($pkg);
         }
-        $out = (string)shell_exec(typephp_timeout_cmd('300s') . $cmd . ' 2>&1; echo __APT_EXIT:$?');
+        $out = (string)shell_exec(
+            typephp_timeout_cmd('300s', typephp_brew_env() . $cmd . ' 2>&1; echo __APT_EXIT:$?')
+        );
         $pos = strpos($out, '__APT_EXIT:');
         $code = 1;
         if ($pos !== false) {
@@ -201,7 +203,9 @@ function typephp_apt_mutate(array $payload, string $kind): array
         $verb = $kind === 'remove' ? 'remove' : 'install';
         $cmd = $prefix . ' -y ' . $verb . ' -- ' . escapeshellarg($pkg);
     }
-    $out = (string)shell_exec(typephp_timeout_cmd((string)$timeout . 's') . $cmd . ' 2>&1; echo __APT_EXIT:$?');
+    $out = (string)shell_exec(
+        typephp_timeout_cmd((string)$timeout . 's', $cmd . ' 2>&1; echo __APT_EXIT:$?')
+    );
     $pos = strpos($out, '__APT_EXIT:');
     $code = 1;
     if ($pos !== false) {
@@ -231,7 +235,7 @@ function typephp_apt_search(array $payload): array
             return ['ok' => false, 'error' => 'brew not found', 'items' => []];
         }
         $out = (string)shell_exec(
-            typephp_timeout_cmd('15s') . escapeshellarg($brew) . ' search --formula ' . escapeshellarg($q) . ' 2>&1'
+            typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($brew) . ' search --formula ' . escapeshellarg($q) . ' 2>&1')
         );
         $items = [];
         foreach (explode("\n", $out) as $line) {
@@ -252,7 +256,7 @@ function typephp_apt_search(array $payload): array
         return ['ok' => false, 'error' => 'apt-cache not found', 'items' => []];
     }
     $out = (string)shell_exec(
-        typephp_timeout_cmd('15s') . escapeshellarg($bin) . ' search --names-only ' . escapeshellarg($q) . ' 2>&1'
+        typephp_timeout_cmd('15s', escapeshellarg($bin) . ' search --names-only ' . escapeshellarg($q) . ' 2>&1')
     );
     $items = [];
     foreach (explode("\n", $out) as $line) {

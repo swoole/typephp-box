@@ -7,26 +7,32 @@ function typephp_is_macos(): bool
 }
 
 /**
- * Portable timeout prefix for shell commands. Linux provides GNU `timeout`,
- * macOS may provide `gtimeout` from Homebrew coreutils; otherwise commands
- * are whitelisted internally and run without an external timeout wrapper.
+ * Wrap a shell command with a hard timeout. Linux uses GNU `timeout`; stock
+ * macOS has neither `timeout` nor `gtimeout`, so use a Perl process-group
+ * guard that kills the whole command tree (including grandchildren holding
+ * stdout open) instead of leaving the GUI main thread blocked forever.
  */
-function typephp_timeout_cmd(string $duration): string
+function typephp_timeout_cmd(string $duration, string $command): string
 {
     if (!typephp_is_macos()) {
-        return 'timeout ' . $duration . ' ';
+        return 'timeout ' . $duration . ' ' . $command;
     }
-    $cached = typephp_cache_get('mac_gtimeout', 3600);
-    if (count($cached) === 0) {
-        $bin = trim((string)shell_exec('command -v gtimeout 2>/dev/null'));
-        $cached = ['bin' => $bin];
-        typephp_cache_set('mac_gtimeout', $cached);
+    $seconds = (int)rtrim($duration, 's');
+    if ($seconds < 1) {
+        $seconds = 10;
     }
-    $bin = isset($cached['bin']) ? (string)$cached['bin'] : '';
-    if ($bin !== '') {
-        return escapeshellarg($bin) . ' ' . $duration . ' ';
-    }
-    return '';
+    $guard = 'my $t=shift; my $c=shift; my $pid=fork(); '
+        . 'if(!$pid){setsid(); exec "/bin/sh","-c",$c; exit 127;} '
+        . '$SIG{ALRM}=sub{kill "TERM",-$pid; sleep 1; kill "KILL",-$pid; exit 124}; '
+        . 'alarm $t; waitpid($pid,0); alarm 0; exit($?>>8);';
+    return '/usr/bin/perl -MPOSIX=setsid -e ' . escapeshellarg($guard)
+        . ' ' . $seconds . ' ' . escapeshellarg($command);
+}
+
+/** Non-interactive Homebrew env: never trigger auto-update or analytics on GUI IPC. */
+function typephp_brew_env(): string
+{
+    return 'HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 ';
 }
 
 /** Read a single `sysctl` value on macOS; returns empty string elsewhere. */

@@ -10,7 +10,7 @@ function typephp_launchd_units(string $scope): array
     $cmd = $scope === 'system' && !typephp_is_root() && typephp_has_sudo()
         ? 'sudo -n ' : '';
     $cmd .= escapeshellarg($bin) . ' list 2>/dev/null';
-    $out = (string)shell_exec(typephp_timeout_cmd('10s') . $cmd);
+    $out = (string)shell_exec(typephp_timeout_cmd('10s', $cmd));
     $units = [];
     $lines = explode("\n", $out);
     for ($i = 1; $i < count($lines); $i++) {
@@ -43,7 +43,7 @@ function typephp_systemd_units(string $scope): array
     if ($bin === '') {
         return [];
     }
-    $cmd = typephp_timeout_cmd('10s') . escapeshellarg($bin);
+    $cmd = typephp_timeout_cmd('10s', escapeshellarg($bin));
     if ($scope === 'user') {
         $cmd .= ' --user';
     }
@@ -128,7 +128,7 @@ function typephp_systemd_control(array $payload, string $action): array
         $cmd .= ' --user';
     }
     $cmd .= ' ' . $action . ' ' . escapeshellarg($unit) . ' 2>&1';
-    $out = trim((string)shell_exec(typephp_timeout_cmd('25s') . $cmd));
+    $out = trim((string)shell_exec(typephp_timeout_cmd('25s', $cmd)));
     $lower = strtolower($out);
     $ok = strpos($lower, 'failed') === false
         && strpos($lower, 'denied') === false

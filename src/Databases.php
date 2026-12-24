@@ -16,7 +16,7 @@ function typephp_db_listening_ports(): array
 {
     $ports = [];
     if (typephp_is_macos()) {
-        $out = (string)shell_exec(typephp_timeout_cmd('5s') . 'lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null');
+        $out = (string)shell_exec(typephp_timeout_cmd('5s', 'lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null'));
         foreach (explode("\n", $out) as $line) {
             if (preg_match('/:([0-9]+)\s+\(LISTEN\)/', $line, $m) === 1) {
                 $ports[$m[1]] = true;
@@ -24,7 +24,7 @@ function typephp_db_listening_ports(): array
         }
         return $ports;
     }
-    $out = (string)shell_exec(typephp_timeout_cmd('5s') . 'ss -ltn 2>/dev/null');
+    $out = (string)shell_exec(typephp_timeout_cmd('5s', 'ss -ltn 2>/dev/null'));
     foreach (explode("\n", $out) as $line) {
         $fields = typephp_split_fields($line);
         if (count($fields) < 4) {
@@ -50,7 +50,7 @@ function typephp_db_containers(): array
     }
     $format = '{{.Names}}\t{{.Image}}\t{{.Ports}}';
     $out = (string)shell_exec(
-        typephp_timeout_cmd('8s') . escapeshellarg($bin) . ' ps --format ' . escapeshellarg($format) . ' 2>/dev/null'
+        typephp_timeout_cmd('8s', escapeshellarg($bin) . ' ps --format ' . escapeshellarg($format) . ' 2>/dev/null')
     );
     $items = [];
     foreach (explode("\n", $out) as $line) {
@@ -124,7 +124,7 @@ function typephp_cmd_databases(array $payload): array
         $detail = $clientVersion;
         if ($listening && $chosen !== '') {
             $probe = str_replace('%s', escapeshellarg($clients[$chosen]), $entry['probe']);
-            $first = typephp_probe_first_line(typephp_timeout_cmd('3s') . $probe);
+            $first = typephp_probe_first_line(typephp_timeout_cmd('3s', $probe));
             if (strpos(strtolower($first), 'denied') !== false
                 || strpos(strtolower($first), 'noauth') !== false
                 || strpos(strtolower($first), 'password') !== false
@@ -167,7 +167,7 @@ function typephp_db_redis_run(string $args, int $timeout): string
         return 'redis-cli not found';
     }
     return trim((string)shell_exec(
-        typephp_timeout_cmd((string)$timeout . 's') . escapeshellarg($bin) . ' -h 127.0.0.1 -p 6379 ' . $args . ' 2>&1'
+        typephp_timeout_cmd((string)$timeout . 's', escapeshellarg($bin) . ' -h 127.0.0.1 -p 6379 ' . $args . ' 2>&1')
     ));
 }
 
@@ -278,8 +278,8 @@ function typephp_db_sqlite_inspect(array $payload): array
         return $cached;
     }
     $q = escapeshellarg($bin) . ' ' . escapeshellarg($path);
-    $tables = trim((string)shell_exec(typephp_timeout_cmd('5s') . $q . ' ".tables" 2>&1'));
-    $schema = trim((string)shell_exec(typephp_timeout_cmd('5s') . $q . ' ".schema" 2>&1'));
+    $tables = trim((string)shell_exec(typephp_timeout_cmd('5s', $q . ' ".tables" 2>&1')));
+    $schema = trim((string)shell_exec(typephp_timeout_cmd('5s', $q . ' ".schema" 2>&1')));
     if (strlen($schema) > 20000) {
         $schema = substr($schema, 0, 20000) . '... (truncated)';
     }

@@ -24,7 +24,7 @@ function typephp_cmd_docker(array $payload): array
         return $result;
     }
     $version = trim((string)shell_exec(
-        typephp_timeout_cmd('5s') . escapeshellarg($bin) . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1'
+        typephp_timeout_cmd('5s', escapeshellarg($bin) . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1')
     ));
     $result['version'] = $version;
     if (strpos(strtolower($version), 'permission denied') !== false) {
@@ -32,7 +32,7 @@ function typephp_cmd_docker(array $payload): array
     }
     $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
     $ps = (string)shell_exec(
-        typephp_timeout_cmd('10s') . escapeshellarg($bin) . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1'
+        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1')
     );
     foreach (explode("\n", $ps) as $line) {
         $cols = explode("\t", trim((string)$line));
@@ -50,7 +50,7 @@ function typephp_cmd_docker(array $payload): array
     }
     $imagesFormat = '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}';
     $images = (string)shell_exec(
-        typephp_timeout_cmd('10s') . escapeshellarg($bin) . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1'
+        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1')
     );
     foreach (explode("\n", $images) as $line) {
         $cols = explode("\t", trim((string)$line));
@@ -80,7 +80,7 @@ function typephp_docker_control(array $payload, string $action): array
         return ['ok' => false, 'error' => 'docker not installed'];
     }
     $out = trim((string)shell_exec(
-        typephp_timeout_cmd('30s') . escapeshellarg($bin) . ' ' . $action . ' ' . escapeshellarg($target) . ' 2>&1'
+        typephp_timeout_cmd('30s', escapeshellarg($bin) . ' ' . $action . ' ' . escapeshellarg($target) . ' 2>&1')
     ));
     $lower = strtolower($out);
     $ok = strpos($lower, 'permission denied') === false
@@ -100,7 +100,7 @@ function typephp_docker_control(array $payload, string $action): array
 function typephp_docker_run(string $cmd, int $timeout): array
 {
     $out = (string)shell_exec(
-        typephp_timeout_cmd((string)$timeout . 's') . $cmd . ' 2>&1; echo __TYPEPHP_DOCKER_EXIT:$?'
+        typephp_timeout_cmd((string)$timeout . 's', $cmd . ' 2>&1; echo __TYPEPHP_DOCKER_EXIT:$?')
     );
     $pos = strpos($out, '__TYPEPHP_DOCKER_EXIT:');
     $code = 1;

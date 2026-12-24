@@ -99,7 +99,7 @@ function typephp_has_sudo(): bool
     if (count($cached) > 0) {
         return isset($cached['ok']) && $cached['ok'] === true;
     }
-    $ok = typephp_is_root() || trim((string)shell_exec(typephp_timeout_cmd('3s') . 'sudo -n true 2>&1')) === '';
+    $ok = typephp_is_root() || trim((string)shell_exec(typephp_timeout_cmd('3s', 'sudo -n true 2>&1'))) === '';
     typephp_cache_set('sudo_available', ['ok' => $ok]);
     return $ok;
 }
