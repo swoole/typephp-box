@@ -8,6 +8,7 @@
   var fpmData = null;
   var fpmFilter = '';
   var fpmEditing = '';
+  var overviewCache = null;
   var logSource = '';
   var logCategory = '';
   var logLines = 200;
@@ -490,14 +491,21 @@
     else panel.textContent = JSON.stringify(data, null, 2);
   }
 
-  function load(cmd) {
+  function load(cmd, force) {
     current = cmd;
-    panel.textContent = '正在加载…';
-    invoke(cmd, cmdPayload(cmd))
+    var p = cmdPayload(cmd);
+    if (force) p.refresh = true;
+    if (!force && cmd === 'app_info' && overviewCache) {
+      render(overviewCache);
+    } else {
+      panel.textContent = '正在加载…';
+    }
+    invoke(cmd, p)
       .then(function (data) {
         if (data && data.version) {
           document.getElementById('app-version').textContent = 'TypePHP FlyEnv v' + data.version;
         }
+        if (cmd === 'app_info') overviewCache = data;
         render(data);
       }, function (err) {
         panel.textContent = '错误: ' + err.message;
@@ -726,8 +734,11 @@
     }
   });
 
-  document.getElementById('header-icons').addEventListener('click', function () { load(current); });
-  document.querySelector('.card-head .icon').addEventListener('click', function () { load(current); });
+  document.getElementById('header-icons').addEventListener('click', function () { load(current, true); });
+  document.querySelector('.card-head .icon').addEventListener('click', function () { load(current, true); });
 
-  window.addEventListener('DOMContentLoaded', function () { select('php_list', 'PHP'); });
+  window.addEventListener('DOMContentLoaded', function () {
+    select('php_list', 'PHP');
+    invoke('app_info', {}).then(function (data) { overviewCache = data; }, function () {});
+  });
 })();

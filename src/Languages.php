@@ -44,6 +44,10 @@ function typephp_probe_env(array $names): array
 /** Check Node.js, Java, Go and Rust runtimes and their toolchains. */
 function typephp_cmd_languages(): array
 {
+    $cached = typephp_cache_get('languages', 86400);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $nodeVersion = typephp_probe_first_line('node --version 2>/dev/null');
     $nodePath = typephp_probe_bin_path('node');
     $javaRaw = typephp_probe_first_line('java -version 2>&1');
@@ -65,7 +69,7 @@ function typephp_cmd_languages(): array
         }
     }
 
-    return [
+    $result = [
         'total' => 4,
         'items' => [
             [
@@ -118,4 +122,6 @@ function typephp_cmd_languages(): array
             ],
         ],
     ];
+    typephp_cache_set('languages', $result);
+    return $result;
 }

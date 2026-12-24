@@ -25,6 +25,7 @@ function typephp_dispatch(string $request_json): string
         if ($cmd === 'selection_set') {
             $path = isset($payload['path']) ? (string)$payload['path'] : '';
             $ok = typephp_save_install_path($path);
+            typephp_cache_clear_dynamic();
             return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
         }
         $module = ModuleId::tryFrom($cmd);

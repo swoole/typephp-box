@@ -242,12 +242,23 @@ function typephp_system_uptime_load(): array
 /** Collect CPU, memory, disk, network, uptime, load and OS information. */
 function typephp_cmd_system_info(): array
 {
-    return [
-        'os' => typephp_system_os(),
-        'cpu' => typephp_system_cpu(),
-        'memory' => typephp_system_memory(),
-        'disks' => typephp_system_disks(),
-        'network' => typephp_system_network(),
-        'uptime' => typephp_system_uptime_load(),
-    ];
+    $static = typephp_cache_get('system_static', 3600);
+    if (count($static) === 0) {
+        $static = [
+            'os' => typephp_system_os(),
+            'cpu' => typephp_system_cpu(),
+        ];
+        typephp_cache_set('system_static', $static);
+    }
+    $dynamic = typephp_cache_get('system_dynamic', 10);
+    if (count($dynamic) === 0) {
+        $dynamic = [
+            'memory' => typephp_system_memory(),
+            'disks' => typephp_system_disks(),
+            'network' => typephp_system_network(),
+            'uptime' => typephp_system_uptime_load(),
+        ];
+        typephp_cache_set('system_dynamic', $dynamic);
+    }
+    return array_merge($static, $dynamic);
 }

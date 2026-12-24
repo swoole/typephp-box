@@ -42,5 +42,6 @@ function main(): void
             $html
         );
     }
+    typephp_preload_cache();
     webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
 }

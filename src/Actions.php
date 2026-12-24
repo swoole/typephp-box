@@ -35,6 +35,11 @@ function typephp_route_action(ActionId $id, array $payload): array
 
 function typephp_action_php_detail(PhpInstallation $install): array
 {
+    $key = 'php_detail:' . $install->path;
+    $cached = typephp_cache_get($key, 3600);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $phpConfig = $install->path . '/bin/php-config';
     $configure = '';
     if (is_file($phpConfig)) {
@@ -58,7 +63,7 @@ function typephp_action_php_detail(PhpInstallation $install): array
     foreach ($sapis as $sapi) {
         $sapiList[] = $sapi;
     }
-    return [
+    $result = [
         'name' => $install->name,
         'path' => $install->path,
         'version' => $install->version,
@@ -73,6 +78,8 @@ function typephp_action_php_detail(PhpInstallation $install): array
         'embed' => $install->embed,
         'asan' => $install->asan,
     ];
+    typephp_cache_set($key, $result);
+    return $result;
 }
 
 function typephp_action_extension_toggle(PhpInstallation $install, array $payload): array
@@ -100,6 +107,7 @@ function typephp_action_extension_toggle(PhpInstallation $install, array $payloa
     foreach ($extensions as $ext) {
         $items[] = $ext->toPayload();
     }
+    typephp_cache_clear_dynamic();
     return [
         'ok' => true,
         'name' => $name,
@@ -133,6 +141,7 @@ function typephp_action_php_ini_set(PhpInstallation $install, array $payload): a
     foreach ($entries as $entry) {
         $items[] = $entry->toPayload();
     }
+    typephp_cache_clear_dynamic();
     return [
         'ok' => true,
         'key' => $key,
@@ -148,6 +157,11 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
     $name = isset($payload['name']) ? (string)$payload['name'] : '';
     if ($name === '' || preg_match('/^[A-Za-z0-9_]+$/D', $name) !== 1) {
         return ['ok' => false, 'error' => 'invalid extension name'];
+    }
+    $cacheKey = 'ext_detail:' . $install->path . ':' . $name;
+    $cached = typephp_cache_get($cacheKey, 300);
+    if (count($cached) > 0) {
+        return $cached;
     }
     $extensions = std::vector<PhpExtension>();
     typephp_scan_extensions($install, $extensions);
@@ -182,7 +196,7 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
         }
         $details[$key] = $value;
     }
-    return [
+    $result = [
         'ok' => true,
         'name' => $name,
         'install' => $install->name,
@@ -190,6 +204,8 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
         'raw' => $raw,
         'details' => $details,
     ];
+    typephp_cache_set($cacheKey, $result);
+    return $result;
 }
 
 /** Start or stop the php-fpm master belonging to one PHP installation. */
@@ -229,6 +245,7 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start): arra
     $after = std::map<string, int>();
     typephp_scan_fpm_processes($after);
     $updated = typephp_probe_fpm($install, $after, true);
+    typephp_cache_clear_dynamic();
     return [
         'ok' => $start ? $updated->running : !$updated->running,
         'action' => $start ? 'start' : 'stop',
@@ -259,6 +276,7 @@ function typephp_action_fpm_config_set(PhpInstallation $install, array $payload)
     foreach ($entries as $entry) {
         $items[] = $entry->toPayload();
     }
+    typephp_cache_clear_dynamic();
     return [
         'ok' => true,
         'key' => $key,

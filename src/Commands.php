@@ -5,7 +5,7 @@
 function typephp_route(ModuleId $id, array $payload): array
 {
     return match ($id) {
-        ModuleId::Overview => typephp_cmd_overview(),
+        ModuleId::Overview => typephp_cmd_overview($payload),
         ModuleId::PhpVersions => typephp_cmd_php_list(),
         ModuleId::Runtimes => typephp_cmd_languages(),
         ModuleId::Extensions => typephp_cmd_extension_list($payload),
@@ -14,7 +14,7 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::RuntimeLibs => typephp_cmd_runtime_libs(),
         ModuleId::Swoole => typephp_cmd_swoole_status($payload),
         ModuleId::Logs => typephp_cmd_logs($payload),
-        ModuleId::Nginx => typephp_cmd_nginx_status(),
+        ModuleId::Nginx => typephp_cmd_nginx_status($payload),
     };
 }
 
@@ -29,8 +29,12 @@ function typephp_cmd_app_info(): AppInfo
 }
 
 /** Aggregate runtime status for the overview dashboard. */
-function typephp_cmd_overview(): array
+function typephp_cmd_overview(array $payload): array
 {
+    $cached = typephp_cache_get('overview', typephp_cache_force($payload) ? -1 : 30);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $info = typephp_cmd_app_info()->toPayload();
     $installs = std::vector<PhpInstallation>();
     typephp_scan_php_installs($installs);
@@ -52,27 +56,34 @@ function typephp_cmd_overview(): array
     $info['php_installs'] = count($installs);
     $info['swoole_enabled'] = $swooleEnabled;
     $info['fpm_installs'] = $fpmInstalls;
-    $info['nginx'] = typephp_cmd_nginx_status();
+    $info['nginx'] = typephp_cmd_nginx_status([]);
     $info['log_sources'] = count($logs['sources'] ?? []);
     $info['saved_install'] = typephp_saved_install_path();
     $info['system'] = typephp_cmd_system_info();
     $info['languages'] = typephp_cmd_languages();
+    typephp_cache_set('overview', $info);
     return $info;
 }
 
 /** Scan all compiled PHP installations and marshal at the JSON boundary. */
 function typephp_cmd_php_list(): array
 {
+    $cached = typephp_cache_get('php_list', 300);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $installs = std::vector<PhpInstallation>();
     typephp_scan_php_installs($installs);
     $items = [];
     foreach ($installs as $install) {
         $items[] = $install->toPayload();
     }
-    return [
+    $result = [
         'total' => count($items),
         'items' => $items,
     ];
+    typephp_cache_set('php_list', $result);
+    return $result;
 }
 
 /** List .so extensions of the selected PHP installation with ini state. */
@@ -152,6 +163,11 @@ function typephp_cmd_runtime_libs(): array
 /** Inspect Swoole extension availability across PHP installations. */
 function typephp_cmd_swoole_status(array $payload): array
 {
+    $key = 'swoole_status:' . (string)($payload['path'] ?? '');
+    $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 60);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $installs = std::vector<PhpInstallation>();
     typephp_scan_php_installs($installs);
     $install = typephp_cmd_install_target($installs, $payload);
@@ -171,12 +187,18 @@ function typephp_cmd_swoole_status(array $payload): array
     }
     $result = $status->toPayload();
     $result['installs'] = $all;
+    typephp_cache_set($key, $result);
     return $result;
 }
 
 /** Inspect PHP-FPM binaries, configs and running master processes. */
 function typephp_cmd_fpm_status(array $payload): array
 {
+    $key = 'fpm_status:' . (string)($payload['path'] ?? '');
+    $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 10);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $installs = std::vector<PhpInstallation>();
     typephp_scan_php_installs($installs);
     $install = typephp_cmd_install_target($installs, $payload);
@@ -211,16 +233,23 @@ function typephp_cmd_fpm_status(array $payload): array
     }
     $result['config_items'] = $configItems;
     $result['config_files'] = $configFiles;
+    typephp_cache_set($key, $result);
     return $result;
 }
 
 /** Inspect Nginx binary, config and running master process. */
-function typephp_cmd_nginx_status(): array
+function typephp_cmd_nginx_status(array $payload): array
 {
+    $cached = typephp_cache_get('nginx_status', typephp_cache_force($payload) ? -1 : 30);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $masters = std::map<string, int>();
     typephp_scan_nginx_processes($masters);
     $status = typephp_probe_nginx($masters, true);
-    return $status->toPayload();
+    $result = $status->toPayload();
+    typephp_cache_set('nginx_status', $result);
+    return $result;
 }
 
 /** Fixed-size description table for planned modules. */
@@ -265,7 +294,7 @@ function typephp_selftest(): string
     }
     $logs = typephp_cmd_logs([]);
     $logCount = count($logs['sources'] ?? []);
-    $nginx = typephp_cmd_nginx_status();
+    $nginx = typephp_cmd_nginx_status([]);
     $swooleEnabled = 0;
     $swooleVersionSample = '';
     foreach ($versions as $candidate) {

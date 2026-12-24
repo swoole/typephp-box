@@ -213,6 +213,11 @@ function typephp_cmd_logs(array $payload): array
     $selected = isset($payload['source']) ? (string)$payload['source'] : '';
     $category = isset($payload['category']) ? (string)$payload['category'] : '';
     $lines = isset($payload['lines']) ? (int)$payload['lines'] : 200;
+    $key = 'logs:' . (string)($payload['path'] ?? '') . ':' . $selected . ':' . (string)$lines . ':' . $category;
+    $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 5);
+    if (count($cached) > 0) {
+        return $cached;
+    }
     $selectedPath = '';
     $items = [];
     foreach ($sources as $src) {
@@ -226,7 +231,7 @@ function typephp_cmd_logs(array $payload): array
             $selectedPath = $src->path;
         }
     }
-    return [
+    $result = [
         'install' => $install->name,
         'version' => $install->version,
         'nginx' => $nginx->toPayload(),
@@ -235,4 +240,6 @@ function typephp_cmd_logs(array $payload): array
         'lines' => $lines,
         'content' => typephp_read_log_tail($selectedPath, $lines),
     ];
+    typephp_cache_set($key, $result);
+    return $result;
 }

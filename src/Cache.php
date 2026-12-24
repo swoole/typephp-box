@@ -1,0 +1,90 @@
+<?php
+
+/** Persistent JSON cache under ~/.typephp/flyenv-cache.
+ *  TTL: -1 disables reading (force refresh), 0 means never expires. */
+function typephp_cache_file(string $key): string
+{
+    $safe = preg_replace('/[^A-Za-z0-9_.:-]/', '_', $key);
+    return (string)getenv('HOME') . '/.typephp/flyenv-cache/' . $safe . '.json';
+}
+
+/** Clear volatile caches after a state-changing operation.
+ *  Static probes (language runtimes, OS/CPU, php-config details) stay warm. */
+function typephp_cache_clear_dynamic(): void
+{
+    $dir = (string)getenv('HOME') . '/.typephp/flyenv-cache';
+    $files = glob($dir . '/*.json');
+    if (!is_array($files)) {
+        return;
+    }
+    foreach ($files as $file) {
+        $name = basename((string)$file);
+        if ($name === 'languages.json' || $name === 'system_static.json'
+            || strpos($name, 'php_detail_') === 0) {
+            continue;
+        }
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
+}
+
+function typephp_cache_get(string $key, int $ttl): array
+{
+    if ($ttl < 0) {
+        return [];
+    }
+    $file = typephp_cache_file($key);
+    if (!is_file($file)) {
+        return [];
+    }
+    $cached = json_decode((string)file_get_contents($file), true);
+    if (!is_array($cached) || !isset($cached['t']) || !isset($cached['data'])
+        || !is_array($cached['data'])) {
+        return [];
+    }
+    $age = time() - (int)$cached['t'];
+    if ($age < 0 || ($ttl > 0 && $age > $ttl)) {
+        return [];
+    }
+    return $cached['data'];
+}
+
+function typephp_cache_set(string $key, array $data): void
+{
+    $dir = (string)getenv('HOME') . '/.typephp/flyenv-cache';
+    if (!is_dir($dir)) {
+        mkdir($dir, 0755, true);
+    }
+    if (!is_dir($dir)) {
+        return;
+    }
+    $file = typephp_cache_file($key);
+    $tmp = $file . '.tmp';
+    $payload = ['t' => time(), 'data' => $data];
+    if (file_put_contents($tmp, (string)json_encode($payload), LOCK_EX) !== false) {
+        rename($tmp, $file);
+    }
+}
+
+function typephp_cache_force(array $payload): bool
+{
+    return isset($payload['refresh']) && $payload['refresh'] === true;
+}
+
+/** Warm static caches once at startup so the overview opens quickly. */
+function typephp_preload_cache(): void
+{
+    if (count(typephp_cache_get('languages', 86400)) === 0) {
+        typephp_cmd_languages();
+    }
+    if (count(typephp_cache_get('system_static', 3600)) === 0) {
+        typephp_cmd_system_info();
+    }
+    if (count(typephp_cache_get('php_list', 300)) === 0) {
+        typephp_cmd_php_list();
+    }
+    if (count(typephp_cache_get('nginx_status', 30)) === 0) {
+        typephp_cmd_nginx_status([]);
+    }
+}
