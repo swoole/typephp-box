@@ -262,3 +262,43 @@ function typephp_cmd_system_info(): array
     }
     return array_merge($static, $dynamic);
 }
+
+/** Hide values of credential-like environment variables before caching or rendering. */
+function typephp_env_is_sensitive(string $name): bool
+{
+    $lower = strtolower($name);
+    $markers = ['token', 'secret', 'pass', 'key', 'auth', 'credential', 'cookie', 'session_id'];
+    foreach ($markers as $marker) {
+        if (strpos($lower, $marker) !== false) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Read the AOT process environment from /proc/self/environ with secrets redacted. */
+function typephp_cmd_env_vars(): array
+{
+    $cached = typephp_cache_get('env_vars', 300);
+    if (count($cached) > 0) {
+        return $cached;
+    }
+    $vars = [];
+    if (is_file('/proc/self/environ')) {
+        $raw = (string)file_get_contents('/proc/self/environ');
+        foreach (explode("\0", $raw) as $entry) {
+            $eq = strpos($entry, '=');
+            if ($eq === false || $eq === 0) {
+                continue;
+            }
+            $name = substr($entry, 0, $eq);
+            $value = substr($entry, $eq + 1);
+            if (strlen($value) > 2000) {
+                $value = substr($value, 0, 2000) . '... (truncated)';
+            }
+            $vars[$name] = typephp_env_is_sensitive($name) ? '*** (hidden)' : $value;
+        }
+    }
+    typephp_cache_set('env_vars', $vars);
+    return $vars;
+}

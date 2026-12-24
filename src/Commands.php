@@ -64,6 +64,7 @@ function typephp_cmd_overview(array $payload): array
     $info['saved_install'] = typephp_saved_install_path();
     $info['system'] = typephp_cmd_system_info();
     $info['languages'] = typephp_cmd_languages();
+    $info['env'] = typephp_cmd_env_vars();
     typephp_cache_set('overview', $info);
     return $info;
 }
@@ -356,6 +357,7 @@ function typephp_selftest(): string
         . ' cpu=' . (int)($system['cpu']['logical'] ?? 0)
         . ' os=' . (string)($system['os']['id'] ?? '')
         . ' configure_len=' . strlen((string)($detail['configure_options'] ?? ''))
+        . ' env=' . count(typephp_cmd_env_vars())
         . ' first=' . $descriptions[0];
 }
 

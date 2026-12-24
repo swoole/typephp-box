@@ -9,6 +9,7 @@
   var fpmFilter = '';
   var fpmEditing = '';
   var overviewCache = null;
+  var envFilter = '';
   var logSource = '';
   var logCategory = '';
   var logLines = 200;
@@ -126,7 +127,8 @@
       ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs'],
       ['Docker', '容器与镜像管理', 'docker'],
       ['Systemd', '服务状态与启停', 'systemd'],
-      ['apt', '软件包与升级管理', 'apt']
+      ['apt', '软件包与升级管理', 'apt'],
+      ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '']
     ];
     var html = cards.map(function (c) {
       return '<button class="overview-card"' + (c[2] ? ' data-cmd="' + c[2] + '"' : '') + '>' +
@@ -157,6 +159,18 @@
       return '<tr><td>' + esc(n.iface) + '</td><td class="num">' + esc(n.rx_human) + '</td><td class="num">' +
         esc(n.tx_human) + '</td><td class="num">' + n.rx_packets + '</td><td class="num">' + n.tx_packets + '</td></tr>';
     }).join('');
+    var envMap = data.env || {};
+    var envKeys = Object.keys(envMap).sort();
+    var envNeedle = envFilter.toLowerCase();
+    var envVisible = envKeys.filter(function (k) {
+      return !envNeedle || k.toLowerCase().indexOf(envNeedle) >= 0 ||
+        String(envMap[k]).toLowerCase().indexOf(envNeedle) >= 0;
+    });
+    var envRows = envVisible.map(function (k) {
+      var val = String(envMap[k]);
+      return '<tr><td><strong>' + esc(k) + '</strong></td>' +
+        '<td class="path" title="' + esc(val) + '">' + esc(val) + '</td></tr>';
+    }).join('') || '<tr><td colspan="2">无匹配环境变量</td></tr>';
     return '<div class="overview-grid">' + html + '</div>' +
       '<div class="summary">系统详情 · 安装目录: ' + esc(data.install_dir || '-') +
       ' · HOME: ' + esc(data.home || '-') + ' · IPv4: ' + esc(net.addresses || '-') + '</div>' +
@@ -166,7 +180,11 @@
       diskRows + '</tbody></table>' +
       '<div class="summary">网络接口（累计流量）</div>' +
       '<table><thead><tr><th>Interface</th><th>RX</th><th>TX</th><th>RX pkts</th><th>TX pkts</th></tr></thead><tbody>' +
-      netRows + '</tbody></table>';
+      netRows + '</tbody></table>' +
+      '<div class="summary">环境变量（' + envKeys.length + ' 项 · 含 TOKEN/SECRET/KEY/PASS 等名称的值已脱敏）' +
+      ' <input class="ini-search" data-env-search="1" placeholder="筛选变量名或值…" value="' + esc(envFilter) + '"></div>' +
+      '<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody>' +
+      envRows + '</tbody></table>';
   }
 
   function renderRuntimes(data) {
@@ -786,6 +804,15 @@
       if (dbox) {
         dbox.focus();
         dbox.setSelectionRange(dpos, dpos);
+      }
+    } else if (e.target.matches('input[data-env-search]')) {
+      envFilter = e.target.value;
+      var epos = e.target.selectionStart;
+      if (overviewCache) panel.innerHTML = renderOverview(overviewCache);
+      var ebox = panel.querySelector('input[data-env-search]');
+      if (ebox) {
+        ebox.focus();
+        ebox.setSelectionRange(epos, epos);
       }
     }
   });
