@@ -17,11 +17,18 @@
     document.documentElement.setAttribute('data-theme', theme);
     if (themeToggle) themeToggle.textContent = theme === 'light' ? '暗黑' : '明亮';
     try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+    try {
+      if (window.typephp && window.typephp.invoke) {
+        window.typephp.invoke('theme_set', {theme: theme}).catch(function () {});
+      }
+    } catch (e) {}
   }
 
   function initTheme() {
-    var saved = 'dark';
-    try { saved = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
+    var saved = document.documentElement.getAttribute('data-theme') || '';
+    if (saved !== 'light' && saved !== 'dark') {
+      try { saved = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) { saved = 'dark'; }
+    }
     applyTheme(saved === 'light' ? 'light' : 'dark');
   }
 

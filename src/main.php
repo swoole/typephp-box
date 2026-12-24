@@ -18,6 +18,12 @@ function main(): void
     $css = (string)file_get_contents(__DIR__ . '/../ui/style.css');
     $js = (string)file_get_contents(__DIR__ . '/../ui/app.js');
     $html = str_replace('<!--NAV-->', $nav->renderButtons(), $html);
+    $themeFile = (string)getenv('HOME') . '/.typephp/flyenv-theme';
+    $theme = is_file($themeFile) ? trim((string)file_get_contents($themeFile)) : 'dark';
+    if ($theme !== 'light') {
+        $theme = 'dark';
+    }
+    $html = str_replace('<html lang="zh-CN">', '<html lang="zh-CN" data-theme="' . $theme . '">', $html);
     $html = str_replace('/*__STYLE__*/', $css, $html);
     $html = str_replace('/*__SCRIPT__*/', $js, $html);
 

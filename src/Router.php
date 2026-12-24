@@ -10,6 +10,18 @@ function typephp_dispatch(string $request_json): string
         ? $req['payload'] : [];
 
     try {
+        if ($cmd === 'theme_set') {
+            $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
+            $dir = (string)getenv('HOME') . '/.typephp';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            $file = $dir . '/flyenv-theme';
+            if (is_dir($dir)) {
+                file_put_contents($file, $theme, LOCK_EX);
+            }
+            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['theme' => $theme]]);
+        }
         $module = ModuleId::tryFrom($cmd);
         if ($module !== null) {
             // Native enum stays inside AOT code; only its value crosses the JSON boundary.
