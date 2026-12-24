@@ -1,0 +1,156 @@
+<?php
+
+/** Parse `apt list --upgradable` output into structured rows. */
+function typephp_apt_upgradable(): array
+{
+    $out = (string)shell_exec('timeout 20s apt list --upgradable 2>&1');
+    $items = [];
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        if (strpos($line, '/') === false || strpos($line, '/') === 0) {
+            continue;
+        }
+        $fields = typephp_split_fields($line);
+        if (count($fields) < 3) {
+            continue;
+        }
+        $slash = strpos($fields[0], '/');
+        if ($slash === false || $slash === 0) {
+            continue;
+        }
+        $old = '';
+        $pos = strpos($line, '[');
+        if ($pos !== false) {
+            $tail = substr($line, $pos + 1);
+            $colon = strpos($tail, ':');
+            if ($colon !== false) {
+                $old = trim(str_replace(']', '', substr($tail, $colon + 1)));
+            }
+        }
+        $items[] = [
+            'name' => substr($fields[0], 0, $slash),
+            'suite' => substr($fields[0], $slash + 1),
+            'candidate' => $fields[1],
+            'installed' => $old,
+        ];
+    }
+    return $items;
+}
+
+function typephp_cmd_apt(array $payload): array
+{
+    $cached = typephp_cache_get('apt', typephp_cache_force($payload) ? -1 : 60);
+    if (count($cached) > 0) {
+        return $cached;
+    }
+    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
+    $dpkg = trim((string)shell_exec('command -v dpkg 2>/dev/null'));
+    $installed = 0;
+    $packages = [];
+    if ($dpkg !== '') {
+        $list = (string)shell_exec('timeout 15s ' . escapeshellarg($dpkg) . ' -l 2>/dev/null');
+        foreach (explode("\n", $list) as $line) {
+            if (strpos($line, 'ii') !== 0) {
+                continue;
+            }
+            $fields = typephp_split_fields($line);
+            if (count($fields) < 3) {
+                continue;
+            }
+            $installed++;
+            if (count($packages) < 400) {
+                $packages[] = [
+                    'name' => $fields[1],
+                    'version' => $fields[2],
+                    'description' => typephp_fields_tail($fields, 3),
+                ];
+            }
+        }
+    }
+    $upgradable = $apt !== '' ? typephp_apt_upgradable() : [];
+    $result = [
+        'available' => $apt !== '' && $dpkg !== '',
+        'apt_binary' => $apt,
+        'can_admin' => typephp_has_sudo(),
+        'installed_total' => $installed,
+        'packages' => $packages,
+        'upgradable' => $upgradable,
+    ];
+    typephp_cache_set('apt', $result);
+    return $result;
+}
+
+/** Execute an apt-get mutation only when non-interactive root is available. */
+function typephp_apt_mutate(array $payload, string $kind): array
+{
+    $pkg = '';
+    if ($kind !== 'update' && $kind !== 'upgrade') {
+        $pkg = isset($payload['package']) ? (string)$payload['package'] : '';
+        if ($pkg === '' || preg_match('/^[a-z0-9][a-z0-9+.-]+$/D', $pkg) !== 1) {
+            return ['ok' => false, 'error' => 'invalid package name'];
+        }
+    }
+    if (!typephp_has_sudo()) {
+        return ['ok' => false, 'error' => '需要 root 权限：当前账户无法免密 sudo，请在终端执行 sudo apt-get 操作'];
+    }
+    $prefix = typephp_is_root()
+        ? 'env DEBIAN_FRONTEND=noninteractive apt-get'
+        : 'sudo -n env DEBIAN_FRONTEND=noninteractive apt-get';
+    $timeout = 300;
+    if ($kind === 'update') {
+        $cmd = $prefix . ' update';
+        $timeout = 180;
+    } else if ($kind === 'upgrade') {
+        $cmd = $prefix . ' -y upgrade';
+    } else {
+        $verb = $kind === 'remove' ? 'remove' : 'install';
+        $cmd = $prefix . ' -y ' . $verb . ' -- ' . escapeshellarg($pkg);
+    }
+    $out = (string)shell_exec('timeout ' . $timeout . 's ' . $cmd . ' 2>&1; echo __APT_EXIT:$?');
+    $pos = strpos($out, '__APT_EXIT:');
+    $code = 1;
+    if ($pos !== false) {
+        $code = (int)trim(substr($out, $pos + strlen('__APT_EXIT:')));
+        $out = trim(substr($out, 0, $pos));
+    }
+    if (strlen($out) > 3000) {
+        $out = substr($out, strlen($out) - 3000);
+    }
+    $ok = $code === 0;
+    if ($ok) {
+        typephp_cache_clear_dynamic();
+        typephp_cache_set('sudo_available', ['ok' => true]);
+    }
+    return ['ok' => $ok, 'action' => $kind, 'code' => $code, 'output' => $out];
+}
+
+function typephp_apt_search(array $payload): array
+{
+    $q = isset($payload['q']) ? (string)$payload['q'] : '';
+    if (strlen($q) < 2 || preg_match('/^[A-Za-z0-9_.+-]+$/D', $q) !== 1) {
+        return ['ok' => false, 'error' => 'invalid search query', 'items' => []];
+    }
+    $bin = trim((string)shell_exec('command -v apt-cache 2>/dev/null'));
+    if ($bin === '') {
+        return ['ok' => false, 'error' => 'apt-cache not found', 'items' => []];
+    }
+    $out = (string)shell_exec(
+        'timeout 15s ' . escapeshellarg($bin) . ' search --names-only ' . escapeshellarg($q) . ' 2>&1'
+    );
+    $items = [];
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        $dash = strpos($line, ' - ');
+        if ($dash === false || $dash === 0) {
+            continue;
+        }
+        $items[] = [
+            'name' => substr($line, 0, $dash),
+            'description' => substr($line, $dash + 3),
+        ];
+        if (count($items) >= 100) {
+            break;
+        }
+    }
+    return ['ok' => true, 'q' => $q, 'items' => $items];
+}

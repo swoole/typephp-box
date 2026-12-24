@@ -14,6 +14,9 @@ enum ModuleId: string
     case PhpIni = 'phpini_get';
     case RuntimeLibs = 'runtime_libs';
     case Swoole = 'swoole_status';
+    case Docker = 'docker';
+    case Systemd = 'systemd';
+    case Apt = 'apt';
 
     public function label(): string
     {
@@ -28,6 +31,9 @@ enum ModuleId: string
             self::PhpIni => 'php.ini',
             self::RuntimeLibs => 'libphp / libphpx',
             self::Swoole => 'Swoole',
+            self::Docker => 'Docker',
+            self::Systemd => 'Systemd Service',
+            self::Apt => 'apt 包管理',
         };
     }
 
@@ -42,7 +48,10 @@ enum ModuleId: string
             || $this === self::Swoole
             || $this === self::Fpm
             || $this === self::Nginx
-            || $this === self::Logs;
+            || $this === self::Logs
+            || $this === self::Docker
+            || $this === self::Systemd
+            || $this === self::Apt;
     }
 
     public function group(): string
@@ -53,6 +62,7 @@ enum ModuleId: string
             self::Fpm, self::Nginx => 'Service',
             self::Extensions, self::PhpIni => '扩展与配置',
             self::RuntimeLibs, self::Swoole => '运行时库',
+            self::Docker, self::Systemd, self::Apt => 'System & Packages',
         };
     }
 
@@ -60,8 +70,9 @@ enum ModuleId: string
     {
         return match ($this) {
             self::PhpVersions, self::Fpm, self::Swoole => 'php',
-            self::Extensions, self::RuntimeLibs, self::Runtimes => 'extend',
-            self::Overview, self::PhpIni, self::Logs, self::Nginx => 'config',
+            self::Extensions, self::RuntimeLibs, self::Runtimes, self::Docker => 'extend',
+            self::Overview, self::PhpIni, self::Logs, self::Nginx, self::Systemd => 'config',
+            self::Apt => 'Download',
         };
     }
 }
@@ -102,7 +113,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 10> $order;
+    public std::array<ModuleId, 13> $order;
     public std::vector<string> $labels;
 
     public function __construct()

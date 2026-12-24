@@ -28,6 +28,11 @@ function typephp_dispatch(string $request_json): string
             typephp_cache_clear_dynamic();
             return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
         }
+        $systemAction = SystemActionId::tryFrom($cmd);
+        if ($systemAction !== null) {
+            $result = typephp_route_system_action($systemAction, $payload);
+            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+        }
         $module = ModuleId::tryFrom($cmd);
         if ($module !== null) {
             // Native enum stays inside AOT code; only its value crosses the JSON boundary.

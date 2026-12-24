@@ -13,6 +13,16 @@
   var logCategory = '';
   var logLines = 200;
   var logFilter = '';
+  var dockerData = null;
+  var dockerView = 'containers';
+  var systemdData = null;
+  var systemdFilter = '';
+  var systemdScope = 'system';
+  var aptData = null;
+  var aptView = 'installed';
+  var aptFilter = '';
+  var aptQuery = '';
+  var aptSearchResults = null;
   var panel = document.getElementById('panel');
   var themeToggle = document.getElementById('theme-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -108,7 +118,10 @@
       ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
         (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status'],
       ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status'],
-      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs']
+      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs'],
+      ['Docker', '容器与镜像管理', 'docker'],
+      ['Systemd', '服务状态与启停', 'systemd'],
+      ['apt', '软件包与升级管理', 'apt']
     ];
     var html = cards.map(function (c) {
       return '<button class="overview-card"' + (c[2] ? ' data-cmd="' + c[2] + '"' : '') + '>' +
@@ -465,8 +478,147 @@
       '<pre class="log-output">' + esc(shown.join('\n') || (needle ? '(无匹配行)' : '(空日志或未找到文件)')) + '</pre>';
   }
 
+  function renderDocker(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    dockerData = data;
+    var containers = data.containers || [];
+    var images = data.images || [];
+    var running = containers.filter(function (it) { return it.state === 'running'; }).length;
+    var tabs = '<div class="summary">' +
+      badge(data.available, data.available ? 'Docker ' + esc(data.version || '') : 'Docker 未安装', data.available ? 'on' : 'info') +
+      ' · 容器 ' + containers.length + '（运行 ' + running + '） · 镜像 ' + images.length +
+      ' <button class="mini-btn' + (dockerView === 'containers' ? ' active' : '') +
+      '" data-docker-view="containers">容器</button>' +
+      ' <button class="mini-btn' + (dockerView === 'images' ? ' active' : '') +
+      '" data-docker-view="images">镜像</button>' +
+      (data.error ? '<br>' + esc(data.error) : '') + '</div>';
+    if (dockerView === 'images') {
+      var imgRows = images.map(function (it) {
+        return '<tr><td><strong>' + esc(it.repository) + '</strong></td>' +
+          '<td>' + esc(it.tag) + '</td><td><code>' + esc(it.id) + '</code></td>' +
+          '<td>' + esc(it.size) + '</td></tr>';
+      }).join('') || '<tr><td colspan="4">无镜像</td></tr>';
+      return tabs + '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>Size</th></tr></thead><tbody>' +
+        imgRows + '</tbody></table>';
+    }
+    var rows = containers.map(function (it) {
+      var ctl = it.state === 'running'
+        ? '<button class="mini-btn" data-docker-ctrl="stop" data-target="' + esc(it.name) + '">Stop</button> ' +
+          '<button class="mini-btn" data-docker-ctrl="restart" data-target="' + esc(it.name) + '">Restart</button>'
+        : '<button class="mini-btn" data-docker-ctrl="start" data-target="' + esc(it.name) + '">Start</button>';
+      return '<tr><td><strong>' + esc(it.name) + '</strong><br><code>' + esc(it.id) + '</code></td>' +
+        '<td>' + esc(it.image) + '</td>' +
+        '<td>' + badge(it.state === 'running', esc(it.status), it.state === 'running' ? 'on' : 'info') + '</td>' +
+        '<td class="path">' + esc(it.ports || '-') + '</td>' +
+        '<td class="action">' + ctl + '</td></tr>';
+    }).join('') || '<tr><td colspan="5">无容器</td></tr>';
+    return tabs + '<table><thead><tr><th>Container</th><th>Image</th><th>Status</th><th>Ports</th><th>Action</th></tr></thead><tbody>' +
+      rows + '</tbody></table>';
+  }
+
+  function renderSystemd(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    systemdData = data;
+    var counts = data.counts || {};
+    var all = (systemdScope === 'user' ? (data.user_units || []) : (data.units || []));
+    var needle = systemdFilter.toLowerCase();
+    var items = all.filter(function (it) {
+      if (!needle) return true;
+      return it.unit.toLowerCase().indexOf(needle) >= 0 ||
+        String(it.description || '').toLowerCase().indexOf(needle) >= 0;
+    });
+    var shown = items.slice(0, 200);
+    var summary = '<div class="summary">' +
+      badge(data.available, data.available ? 'Systemd' : 'systemctl 不可用', data.available ? 'on' : 'info') +
+      ' · 系统服务 ' + (counts.total || 0) + '（运行 ' + (counts.running || 0) + '，失败 ' + (counts.failed || 0) + '）' +
+      ' · 用户服务 ' + (counts.user || 0) +
+      (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>') +
+      ' <button class="mini-btn' + (systemdScope === 'system' ? ' active' : '') +
+      '" data-systemd-scope="system">System</button>' +
+      ' <button class="mini-btn' + (systemdScope === 'user' ? ' active' : '') +
+      '" data-systemd-scope="user">User</button>' +
+      ' <input class="ini-search" data-systemd-search="1" placeholder="筛选服务…" value="' + esc(systemdFilter) + '"></div>';
+    var rows = shown.map(function (it) {
+      var active = it.sub === 'running' || it.active === 'active';
+      var ctl = (active
+        ? '<button class="mini-btn" data-service-ctrl="stop" data-unit="' + esc(it.unit) +
+          '" data-scope="' + esc(it.scope) + '">Stop</button> '
+        : '<button class="mini-btn" data-service-ctrl="start" data-unit="' + esc(it.unit) +
+          '" data-scope="' + esc(it.scope) + '">Start</button> ') +
+        '<button class="mini-btn" data-service-ctrl="restart" data-unit="' + esc(it.unit) +
+        '" data-scope="' + esc(it.scope) + '">Restart</button>';
+      return '<tr><td><strong>' + esc(it.unit) + '</strong></td>' +
+        '<td>' + badge(active, esc(it.active + ' / ' + it.sub), active ? 'on' : 'info') + '</td>' +
+        '<td>' + esc(it.load) + '</td>' +
+        '<td>' + esc(it.description) + '</td>' +
+        '<td class="action">' + ctl + '</td></tr>';
+    }).join('') || '<tr><td colspan="5">无匹配服务</td></tr>';
+    var note = items.length > shown.length ? '<div class="summary">显示前 ' + shown.length + ' / ' + items.length + ' 项，请缩小筛选范围</div>' : '';
+    return summary + '<table><thead><tr><th>Unit</th><th>State</th><th>Load</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+      rows + '</tbody></table>' + note;
+  }
+
+  function renderApt(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    aptData = data;
+    var tabs = '<div class="summary">' +
+      badge(data.available, data.available ? 'apt 可用' : 'apt 不可用', data.available ? 'on' : 'info') +
+      ' · 已安装 ' + (data.installed_total || 0) + '（列表 ' + (data.packages || []).length + '）' +
+      ' · 可升级 ' + (data.upgradable || []).length +
+      (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
+      ' <button class="mini-btn' + (aptView === 'installed' ? ' active' : '') +
+      '" data-apt-view="installed">已安装</button>' +
+      ' <button class="mini-btn' + (aptView === 'upgradable' ? ' active' : '') +
+      '" data-apt-view="upgradable">可升级</button>' +
+      ' <button class="mini-btn' + (aptView === 'search' ? ' active' : '') +
+      '" data-apt-view="search">搜索</button></div>';
+    if (aptView === 'upgradable') {
+      var upRows = (data.upgradable || []).map(function (it) {
+        return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
+          '<td>' + esc(it.installed || '-') + '</td>' +
+          '<td>' + esc(it.candidate) + '</td>' +
+          '<td><button class="mini-btn" data-apt-ctrl="install" data-package="' + esc(it.name) + '">Upgrade</button></td></tr>';
+      }).join('') || '<tr><td colspan="4">无可升级包（如列表为空请先更新索引）</td></tr>';
+      return tabs + '<div class="summary">' +
+        '<button class="mini-btn" data-apt-ctrl="update">apt update</button> ' +
+        '<button class="mini-btn" data-apt-ctrl="upgrade">apt upgrade -y</button></div>' +
+        '<table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Action</th></tr></thead><tbody>' +
+        upRows + '</tbody></table>';
+    }
+    if (aptView === 'search') {
+      var searchRows = (aptSearchResults || []).map(function (it) {
+        return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
+          '<td>' + esc(it.description) + '</td>' +
+          '<td class="action"><button class="mini-btn" data-apt-ctrl="install" data-package="' +
+          esc(it.name) + '">Install</button></td></tr>';
+      }).join('') || '<tr><td colspan="3">输入关键词后点击 Search</td></tr>';
+      return tabs + '<div class="summary">' +
+        '<input class="ini-search" data-apt-query="1" placeholder="包名关键词…" value="' + esc(aptQuery) + '">' +
+        ' <button class="mini-btn" data-apt-do-search="1">Search</button></div>' +
+        '<table><thead><tr><th>Package</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+        searchRows + '</tbody></table>';
+    }
+    var needle = aptFilter.toLowerCase();
+    var pkgs = (data.packages || []).filter(function (it) {
+      if (!needle) return true;
+      return it.name.toLowerCase().indexOf(needle) >= 0 ||
+        String(it.description || '').toLowerCase().indexOf(needle) >= 0;
+    });
+    var pkgRows = pkgs.slice(0, 300).map(function (it) {
+      return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
+        '<td>' + esc(it.version) + '</td>' +
+        '<td>' + esc(it.description) + '</td>' +
+        '<td class="action"><button class="mini-btn" data-apt-ctrl="remove" data-package="' +
+        esc(it.name) + '">Remove</button></td></tr>';
+    }).join('') || '<tr><td colspan="4">无匹配包</td></tr>';
+    return tabs + '<div class="summary"><input class="ini-search" data-apt-filter="1" placeholder="筛选已安装包…" value="' +
+      esc(aptFilter) + '"></div>' +
+      '<table><thead><tr><th>Package</th><th>Version</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+      pkgRows + '</tbody></table>';
+  }
+
   function cmdPayload(cmd) {
-    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status'].indexOf(cmd) >= 0 ? {} : payload();
+    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status', 'docker', 'systemd', 'apt'].indexOf(cmd) >= 0 ? {} : payload();
     if (cmd === 'logs') {
       if (logSource) p.source = logSource;
       if (logCategory) p.category = logCategory;
@@ -488,6 +640,9 @@
     else if (current === 'swoole_status') panel.innerHTML = renderSwoole(data);
     else if (current === 'fpm_status') panel.innerHTML = renderFpm(data);
     else if (current === 'logs') panel.innerHTML = renderLogs(data);
+    else if (current === 'docker') panel.innerHTML = renderDocker(data);
+    else if (current === 'systemd') panel.innerHTML = renderSystemd(data);
+    else if (current === 'apt') panel.innerHTML = renderApt(data);
     else panel.textContent = JSON.stringify(data, null, 2);
   }
 
@@ -545,7 +700,7 @@
     if (e.target.matches('input[data-ini-search]')) {
       iniFilter = e.target.value;
       var caret = e.target.selectionStart;
-      if (iniData) renderPhpIni(iniData);
+      if (iniData) panel.innerHTML = renderPhpIni(iniData);
       var box = panel.querySelector('input[data-ini-search]');
       if (box) {
         box.focus();
@@ -554,7 +709,7 @@
     } else if (e.target.matches('input[data-log-filter]')) {
       logFilter = e.target.value;
       var pos = e.target.selectionStart;
-      if (iniData) renderLogs(iniData);
+      if (iniData) panel.innerHTML = renderLogs(iniData);
       var filterBox = panel.querySelector('input[data-log-filter]');
       if (filterBox) {
         filterBox.focus();
@@ -563,12 +718,32 @@
     } else if (e.target.matches('input[data-fpm-search]')) {
       fpmFilter = e.target.value;
       var fpos = e.target.selectionStart;
-      if (fpmData) renderFpm(fpmData);
+      if (fpmData) panel.innerHTML = renderFpm(fpmData);
       var fbox = panel.querySelector('input[data-fpm-search]');
       if (fbox) {
         fbox.focus();
         fbox.setSelectionRange(fpos, fpos);
       }
+    } else if (e.target.matches('input[data-systemd-search]')) {
+      systemdFilter = e.target.value;
+      var spos = e.target.selectionStart;
+      if (systemdData) panel.innerHTML = renderSystemd(systemdData);
+      var sbox = panel.querySelector('input[data-systemd-search]');
+      if (sbox) {
+        sbox.focus();
+        sbox.setSelectionRange(spos, spos);
+      }
+    } else if (e.target.matches('input[data-apt-filter]')) {
+      aptFilter = e.target.value;
+      var apos = e.target.selectionStart;
+      if (aptData) panel.innerHTML = renderApt(aptData);
+      var abox = panel.querySelector('input[data-apt-filter]');
+      if (abox) {
+        abox.focus();
+        abox.setSelectionRange(apos, apos);
+      }
+    } else if (e.target.matches('input[data-apt-query]')) {
+      aptQuery = e.target.value;
     }
   });
 
@@ -579,10 +754,86 @@
     }
   });
 
+  function showActionError(msg) {
+    panel.innerHTML = '<div class="summary">错误: ' + esc(msg) + '</div>' + panel.innerHTML;
+  }
+
   panel.addEventListener('click', function (e) {
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
       select(cmdBtn.getAttribute('data-cmd'));
+      return;
+    }
+    var dockerTab = e.target.closest('button[data-docker-view]');
+    if (dockerTab) {
+      dockerView = dockerTab.getAttribute('data-docker-view');
+      if (dockerData) panel.innerHTML = renderDocker(dockerData);
+      return;
+    }
+    var dockerCtrl = e.target.closest('button[data-docker-ctrl]');
+    if (dockerCtrl) {
+      var dAction = dockerCtrl.getAttribute('data-docker-ctrl');
+      var dTarget = dockerCtrl.getAttribute('data-target');
+      dockerCtrl.disabled = true;
+      invoke('docker_' + dAction, {target: dTarget}).then(function (res) {
+        if (res.ok) load('docker', true);
+        else showActionError(res.error || res.output || 'docker 操作失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var systemdScopeBtn = e.target.closest('button[data-systemd-scope]');
+    if (systemdScopeBtn) {
+      systemdScope = systemdScopeBtn.getAttribute('data-systemd-scope');
+      if (systemdData) panel.innerHTML = renderSystemd(systemdData);
+      return;
+    }
+    var serviceCtrl = e.target.closest('button[data-service-ctrl]');
+    if (serviceCtrl) {
+      var sAction = serviceCtrl.getAttribute('data-service-ctrl');
+      var sUnit = serviceCtrl.getAttribute('data-unit');
+      var sScope = serviceCtrl.getAttribute('data-scope') || 'system';
+      serviceCtrl.disabled = true;
+      invoke('service_' + sAction, {unit: sUnit, scope: sScope}).then(function (res) {
+        if (res.ok) load('systemd', true);
+        else showActionError(res.error || res.output || 'service 操作失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var aptTab = e.target.closest('button[data-apt-view]');
+    if (aptTab) {
+      aptView = aptTab.getAttribute('data-apt-view');
+      if (aptData) panel.innerHTML = renderApt(aptData);
+      return;
+    }
+    var aptSearchBtn = e.target.closest('button[data-apt-do-search]');
+    if (aptSearchBtn) {
+      aptSearchBtn.disabled = true;
+      invoke('apt_search', {q: aptQuery}).then(function (res) {
+        aptSearchResults = res.items || [];
+        if (!res.ok) showActionError(res.error || 'apt 搜索失败');
+        if (aptData) panel.innerHTML = renderApt(aptData);
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var aptCtrl = e.target.closest('button[data-apt-ctrl]');
+    if (aptCtrl) {
+      var aAction = aptCtrl.getAttribute('data-apt-ctrl');
+      var aPkg = aptCtrl.getAttribute('data-package');
+      aptCtrl.disabled = true;
+      var ap = {};
+      if (aPkg) ap.package = aPkg;
+      invoke('apt_' + aAction, ap).then(function (res) {
+        if (res.ok) load('apt', true);
+        else showActionError(res.error || res.output || 'apt 操作失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
       return;
     }
     var logCat = e.target.closest('button[data-log-cat]');
@@ -616,7 +867,7 @@
       dp.name = extName;
       extDetail.disabled = true;
       invoke('extension_detail', dp).then(function (res) {
-        if (res.ok) renderExtensionDetail(res);
+        if (res.ok) panel.innerHTML = renderExtensionDetail(res);
         else panel.textContent = '错误: ' + (res.error || 'detail failed');
       }, function (err) {
         panel.textContent = '错误: ' + err.message;
@@ -646,14 +897,14 @@
     var fpmEdit = e.target.closest('button[data-fpm-edit]');
     if (fpmEdit) {
       fpmEditing = fpmEdit.getAttribute('data-fpm-edit');
-      if (fpmData) renderFpm(fpmData);
+      if (fpmData) panel.innerHTML = renderFpm(fpmData);
       var fpmInput = panel.querySelector('input[data-fpm-input]');
       if (fpmInput) fpmInput.focus();
       return;
     }
     if (e.target.closest('button[data-fpm-cancel]')) {
       fpmEditing = '';
-      if (fpmData) renderFpm(fpmData);
+      if (fpmData) panel.innerHTML = renderFpm(fpmData);
       return;
     }
     var fpmSave = e.target.closest('button[data-fpm-save]');
@@ -668,7 +919,7 @@
       fpmSave.disabled = true;
       invoke('fpm_config_set', fp).then(function (res) {
         fpmEditing = '';
-        if (res.ok && fpmData) renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
+        if (res.ok && fpmData) panel.innerHTML = renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
         else panel.textContent = '错误: ' + (res.error || 'FPM config update failed');
       }, function (err) {
         panel.textContent = '错误: ' + err.message;
@@ -678,14 +929,14 @@
     var edit = e.target.closest('button[data-ini-edit]');
     if (edit) {
       iniEditing = edit.getAttribute('data-ini-edit');
-      if (iniData) renderPhpIni(iniData);
+      if (iniData) panel.innerHTML = renderPhpIni(iniData);
       var input = panel.querySelector('input[data-ini-input]');
       if (input) input.focus();
       return;
     }
     if (e.target.closest('button[data-ini-cancel]')) {
       iniEditing = '';
-      if (iniData) renderPhpIni(iniData);
+      if (iniData) panel.innerHTML = renderPhpIni(iniData);
       return;
     }
     var save = e.target.closest('button[data-ini-save]');
@@ -701,7 +952,7 @@
       invoke('phpini_set', p).then(function (res) {
         iniEditing = '';
         if (res.ok) {
-          renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
+          panel.innerHTML = renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
         } else {
           panel.textContent = '错误: ' + (res.error || 'update failed');
         }
@@ -719,7 +970,7 @@
       p.enable = enable;
       toggle.disabled = true;
       invoke('extension_toggle', p).then(function (res) {
-        if (res.ok) renderExtensions({install: res.install, items: res.items});
+        if (res.ok) panel.innerHTML = renderExtensions({install: res.install, items: res.items});
         else panel.textContent = '错误: ' + (res.error || 'toggle failed');
       }, function (err) {
         panel.textContent = '错误: ' + err.message;

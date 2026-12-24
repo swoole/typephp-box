@@ -15,6 +15,9 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::Swoole => typephp_cmd_swoole_status($payload),
         ModuleId::Logs => typephp_cmd_logs($payload),
         ModuleId::Nginx => typephp_cmd_nginx_status($payload),
+        ModuleId::Docker => typephp_cmd_docker($payload),
+        ModuleId::Systemd => typephp_cmd_systemd($payload),
+        ModuleId::Apt => typephp_cmd_apt($payload),
     };
 }
 
@@ -252,10 +255,10 @@ function typephp_cmd_nginx_status(array $payload): array
     return $result;
 }
 
-/** Fixed-size description table for planned modules. */
-function typephp_module_descriptions(): std::array<string, 10>
+/** Fixed-size description table for all navigation modules. */
+function typephp_module_descriptions(): std::array<string, 13>
 {
-    return std::array<string, 10>([
+    return std::array<string, 13>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
         'PHP 版本安装与切换',
@@ -266,6 +269,9 @@ function typephp_module_descriptions(): std::array<string, 10>
         'php.ini 配置项读取与编辑',
         'libphp.so / libphpx.so 探测与版本管理',
         'Swoole 扩展与运行状态',
+        'Docker 容器与镜像管理',
+        'Systemd Service 状态与启停',
+        'apt 软件包与可升级项管理',
     ]);
 }
 

@@ -54,3 +54,52 @@ function typephp_cmd_install_target(std::vector<PhpInstallation> $installs, arra
     }
     return count($installs) > 0 ? $installs[0] : null;
 }
+
+/** Split whitespace-separated CLI columns, ignoring leading status bullets. */
+function typephp_split_fields(string $line): array
+{
+    $fields = [];
+    $cur = '';
+    $len = strlen($line);
+    for ($i = 0; $i < $len; $i++) {
+        $ch = $line[$i];
+        if ($ch === ' ' || $ch === "\t") {
+            if ($cur !== '') {
+                $fields[] = $cur;
+                $cur = '';
+            }
+        } else {
+            $cur .= $ch;
+        }
+    }
+    if ($cur !== '') {
+        $fields[] = $cur;
+    }
+    return $fields;
+}
+
+function typephp_fields_tail(array $fields, int $start): string
+{
+    $parts = [];
+    for ($i = $start; $i < count($fields); $i++) {
+        $parts[] = $fields[$i];
+    }
+    return implode(' ', $parts);
+}
+
+function typephp_is_root(): bool
+{
+    return trim((string)shell_exec('id -u 2>/dev/null')) === '0';
+}
+
+/** Non-interactive sudo check: never let a password prompt block the GTK loop. */
+function typephp_has_sudo(): bool
+{
+    $cached = typephp_cache_get('sudo_available', 60);
+    if (count($cached) > 0) {
+        return isset($cached['ok']) && $cached['ok'] === true;
+    }
+    $ok = typephp_is_root() || trim((string)shell_exec('timeout 3s sudo -n true 2>&1')) === '';
+    typephp_cache_set('sudo_available', ['ok' => $ok]);
+    return $ok;
+}
