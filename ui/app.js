@@ -115,6 +115,69 @@
     return window.typephp.invoke(cmd, payload || {});
   }
 
+  // Slow inventory reads run in a detached background shell job. The UI thread
+  // polls job status every 5 seconds and clears the timer on done / failure.
+  var asyncPolls = {};
+
+  function stopAsyncPoll(key) {
+    var poll = asyncPolls[key];
+    if (poll && poll.timer) clearInterval(poll.timer);
+    delete asyncPolls[key];
+  }
+
+  function startAsyncInventory(key, kind, message, onResult, force) {
+    stopAsyncPoll(key);
+    var poll = {seq: (asyncPolls[key] ? asyncPolls[key].seq : 0) + 1, timer: null, errors: 0};
+    asyncPolls[key] = poll;
+    var alive = function () {
+      return current === key && asyncPolls[key] === poll;
+    };
+    panel.textContent = message;
+    var req = {kind: kind};
+    if (force) req.refresh = true;
+    invoke('async_job_start', req).then(function (started) {
+      if (!alive()) return;
+      if (started.state === 'done') {
+        onResult(started.result);
+        return;
+      }
+      if (started.state === 'failed') {
+        panel.textContent = '后台任务失败: ' + (started.error || 'unknown error');
+        return;
+      }
+      var jobId = started.job_id;
+      var tick = function () {
+        if (!alive()) {
+          clearInterval(poll.timer);
+          delete asyncPolls[key];
+          return;
+        }
+        invoke('async_job_status', {job_id: jobId}).then(function (st) {
+          if (!alive()) return;
+          if (st.state === 'done') {
+            clearInterval(poll.timer);
+            delete asyncPolls[key];
+            onResult(st.result);
+          } else if (st.state === 'failed') {
+            clearInterval(poll.timer);
+            delete asyncPolls[key];
+            panel.textContent = '后台任务失败: ' + (st.error || 'unknown error');
+          }
+        }, function (err) {
+          poll.errors++;
+          if (poll.errors >= 3) {
+            clearInterval(poll.timer);
+            delete asyncPolls[key];
+            panel.textContent = '轮询后台任务失败: ' + err.message;
+          }
+        });
+      };
+      poll.timer = setInterval(tick, 5000);
+    }, function (err) {
+      if (alive()) panel.textContent = '错误: ' + err.message;
+    });
+  }
+
   function payload() {
     return selectedPath ? {path: selectedPath} : {};
   }
@@ -810,6 +873,19 @@
 
   function load(cmd, force) {
     current = cmd;
+    if (cmd !== 'apt' && cmd !== 'systemd') stopAsyncPoll(cmd);
+    if (cmd === 'apt') {
+      startAsyncInventory('apt', 'package_inventory',
+        '正在后台读取包管理数据…（每 5 秒轮询状态）',
+        function (data) { render(data); }, !!force);
+      return;
+    }
+    if (cmd === 'systemd') {
+      startAsyncInventory('systemd', 'service_inventory',
+        '正在后台读取服务列表…（每 5 秒轮询状态）',
+        function (data) { render(data); }, !!force);
+      return;
+    }
     var p = cmdPayload(cmd);
     if (force) p.refresh = true;
     if (!force && cmd === 'app_info' && overviewCache) {
@@ -830,6 +906,7 @@
   }
 
   function select(cmd, label) {
+    stopAsyncPoll(current);
     nav.querySelectorAll('button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-cmd') === cmd);
     });

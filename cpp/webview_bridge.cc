@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <string>
 
 using namespace php;
@@ -20,6 +21,10 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
     if (w == NULL || g_dispatcher.empty()) {
         return;
     }
+    if (g_selftest && strstr(request_json, "\"cmd\":\"selftest_done\"") != NULL) {
+        webview_quit(w);
+        return;
+    }
     Variant response = call(getFunction(String(g_dispatcher.c_str())),
                             {String(request_json)});
     String text = response.toString();
@@ -31,13 +36,9 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
         fflush(stdout);
     }
     if (g_selftest) {
-        static int selftest_responses = 0;
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
         webview_eval(w, js.c_str());
-        if (++selftest_responses >= 35) {
-            webview_quit(w);
-        }
         return;
     }
     webview_eval(w, js.c_str());
@@ -66,6 +67,10 @@ Int php_webview_open(String title, String html, Int width, Int height,
     if (g_selftest) {
         webview_set_html(w,
             "<html><body>selftest<script>"
+            "var pollJob=function(id){return new Promise(function(resolve){var n=0;var tick=function(){"
+            "window.typephp.invoke('async_job_status',{job_id:id}).then(function(st){"
+            "if(st.state==='done'||st.state==='failed'||++n>=100){resolve(st);}else{setTimeout(tick,300);}"
+            "},function(){resolve({state:'failed'});});};tick();});};"
             "window.addEventListener('DOMContentLoaded',function(){"
             "window.typephp.invoke('app_info',{})"
             ".then(function(){return window.typephp.invoke('php_list',{});})"
@@ -103,7 +108,12 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(){return window.typephp.invoke('db_redis_info',{});})"
             ".then(function(){return window.typephp.invoke('db_redis_keys',{pattern:'*'});})"
             ".then(function(){return window.typephp.invoke('db_redis_get',{key:';BAD'});})"
-            ".then(function(){return window.typephp.invoke('db_sqlite_inspect',{path:'/tmp/nope;rm -rf /'});});});"
+            ".then(function(){return window.typephp.invoke('db_sqlite_inspect',{path:'/tmp/nope;rm -rf /'});})"
+            ".then(function(){return window.typephp.invoke('async_job_start',{kind:'package_inventory',refresh:true});})"
+            ".then(function(d){var pkgId=d.job_id;return window.typephp.invoke('async_job_start',{kind:'service_inventory',refresh:true})"
+            ".then(function(s){return [pkgId,s.job_id];});})"
+            ".then(function(ids){return pollJob(ids[0]).then(function(a){return pollJob(ids[1]).then(function(b){return {pkg:a,svc:b};});});})"
+            ".then(function(){return window.typephp.invoke('selftest_done',{});});});"
             "</script></body></html>");
     } else {
         webview_set_html(w, html.data());

@@ -28,6 +28,14 @@ function typephp_dispatch(string $request_json): string
             typephp_cache_clear_dynamic();
             return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
         }
+        if ($cmd === 'async_job_start') {
+            $result = typephp_async_job_start($payload);
+            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+        }
+        if ($cmd === 'async_job_status') {
+            $result = typephp_async_job_status($payload);
+            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+        }
         $systemAction = SystemActionId::tryFrom($cmd);
         if ($systemAction !== null) {
             $result = typephp_route_system_action($systemAction, $payload);

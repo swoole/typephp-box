@@ -1,16 +1,8 @@
 <?php
 
-/** Parse `launchctl list` output as read-only service information on macOS. */
-function typephp_launchd_units(string $scope): array
+/** Parse `launchctl list` output text as read-only service information on macOS. */
+function typephp_parse_launchd_units(string $out, string $scope): array
 {
-    $bin = trim((string)shell_exec('command -v launchctl 2>/dev/null'));
-    if ($bin === '') {
-        return [];
-    }
-    $cmd = $scope === 'system' && !typephp_is_root() && typephp_has_sudo()
-        ? 'sudo -n ' : '';
-    $cmd .= escapeshellarg($bin) . ' list 2>/dev/null';
-    $out = (string)shell_exec(typephp_timeout_cmd('10s', $cmd));
     $units = [];
     $lines = explode("\n", $out);
     for ($i = 1; $i < count($lines); $i++) {
@@ -33,22 +25,23 @@ function typephp_launchd_units(string $scope): array
     return $units;
 }
 
-/** Parse `systemctl list-units --type=service` output for one scope. */
-function typephp_systemd_units(string $scope): array
+/** Parse `launchctl list` output as read-only service information on macOS. */
+function typephp_launchd_units(string $scope): array
 {
-    if (typephp_is_macos()) {
-        return typephp_launchd_units($scope);
-    }
-    $bin = trim((string)shell_exec('command -v systemctl 2>/dev/null'));
+    $bin = trim((string)shell_exec('command -v launchctl 2>/dev/null'));
     if ($bin === '') {
         return [];
     }
-    $cmd = typephp_timeout_cmd('10s', escapeshellarg($bin));
-    if ($scope === 'user') {
-        $cmd .= ' --user';
-    }
-    $cmd .= ' list-units --type=service --all --no-pager --no-legend 2>&1';
-    $out = (string)shell_exec($cmd);
+    $cmd = $scope === 'system' && !typephp_is_root() && typephp_has_sudo()
+        ? 'sudo -n ' : '';
+    $cmd .= escapeshellarg($bin) . ' list 2>/dev/null';
+    $out = (string)shell_exec(typephp_timeout_cmd('10s', $cmd));
+    return typephp_parse_launchd_units($out, $scope);
+}
+
+/** Parse `systemctl list-units --type=service` output text for one scope. */
+function typephp_parse_systemd_units(string $out, string $scope): array
+{
     $units = [];
     foreach (explode("\n", $out) as $line) {
         $line = trim((string)preg_replace('/^●\s*/', '', trim((string)$line)));
@@ -68,17 +61,36 @@ function typephp_systemd_units(string $scope): array
     return $units;
 }
 
-function typephp_cmd_systemd(array $payload): array
+/** Parse `systemctl list-units --type=service` output for one scope. */
+function typephp_systemd_units(string $scope): array
 {
-    $cached = typephp_cache_get('systemd', typephp_cache_force($payload) ? -1 : 10);
-    if (count($cached) > 0) {
-        return $cached;
+    if (typephp_is_macos()) {
+        return typephp_launchd_units($scope);
     }
-    $bin = trim((string)shell_exec(
-        typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
-    ));
-    $units = typephp_systemd_units('system');
-    $userUnits = typephp_systemd_units('user');
+    $bin = trim((string)shell_exec('command -v systemctl 2>/dev/null'));
+    if ($bin === '') {
+        return [];
+    }
+    $cmd = typephp_timeout_cmd('10s', escapeshellarg($bin));
+    if ($scope === 'user') {
+        $cmd .= ' --user';
+    }
+    $cmd .= ' list-units --type=service --all --no-pager --no-legend 2>&1';
+    $out = (string)shell_exec($cmd);
+    return typephp_parse_systemd_units($out, $scope);
+}
+
+/** Assemble the service inventory result from raw command outputs.
+ *  Shared by the synchronous command and the background async job. */
+function typephp_build_systemd_result(string $systemOut, string $userOut, string $bin): array
+{
+    if (typephp_is_macos()) {
+        $units = typephp_parse_launchd_units($systemOut, 'system');
+        $userUnits = typephp_parse_launchd_units($userOut, 'user');
+    } else {
+        $units = typephp_parse_systemd_units($systemOut, 'system');
+        $userUnits = typephp_parse_systemd_units($userOut, 'user');
+    }
     $counts = ['total' => count($units), 'running' => 0, 'failed' => 0, 'user' => count($userUnits)];
     foreach ($units as $unit) {
         if ($unit['sub'] === 'running') {
@@ -88,7 +100,7 @@ function typephp_cmd_systemd(array $payload): array
             $counts['failed']++;
         }
     }
-    $result = [
+    return [
         'manager' => typephp_is_macos() ? 'launchd' : 'systemd',
         'available' => !typephp_is_macos() && $bin !== '',
         'binary' => $bin,
@@ -97,6 +109,35 @@ function typephp_cmd_systemd(array $payload): array
         'units' => $units,
         'user_units' => $userUnits,
     ];
+}
+
+function typephp_cmd_systemd(array $payload): array
+{
+    $cached = typephp_cache_get('systemd', typephp_cache_force($payload) ? -1 : 10);
+    if (count($cached) > 0) {
+        return $cached;
+    }
+    $bin = trim((string)shell_exec(
+        typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
+    ));
+    $systemOut = '';
+    $userOut = '';
+    if ($bin !== '') {
+        if (typephp_is_macos()) {
+            $systemOut = (string)shell_exec(
+                typephp_timeout_cmd('10s', escapeshellarg($bin) . ' list 2>/dev/null')
+            );
+            $userOut = $systemOut;
+        } else {
+            $systemOut = (string)shell_exec(
+                typephp_timeout_cmd('10s', escapeshellarg($bin) . ' list-units --type=service --all --no-pager --no-legend 2>&1')
+            );
+            $userOut = (string)shell_exec(
+                typephp_timeout_cmd('10s', escapeshellarg($bin) . ' --user list-units --type=service --all --no-pager --no-legend 2>&1')
+            );
+        }
+    }
+    $result = typephp_build_systemd_result($systemOut, $userOut, $bin);
     typephp_cache_set('systemd', $result);
     return $result;
 }

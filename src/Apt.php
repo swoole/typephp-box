@@ -1,15 +1,8 @@
 <?php
 
-/** Parse `brew outdated --formula` output into updatable rows on macOS. */
-function typephp_brew_outdated(): array
+/** Parse `brew outdated --formula` output text into updatable rows. */
+function typephp_parse_brew_outdated(string $out): array
 {
-    $bin = typephp_brew_binary();
-    if ($bin === '') {
-        return [];
-    }
-    $out = (string)shell_exec(
-        typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
-    );
     $items = [];
     foreach (explode("\n", $out) as $line) {
         $fields = typephp_split_fields(trim((string)$line));
@@ -25,16 +18,22 @@ function typephp_brew_outdated(): array
     return $items;
 }
 
-/** Parse `brew list --formula --versions` output on macOS. */
-function typephp_brew_installed(): array
+/** Parse `brew outdated --formula` output into updatable rows on macOS. */
+function typephp_brew_outdated(): array
 {
     $bin = typephp_brew_binary();
     if ($bin === '') {
-        return ['binary' => '', 'total' => 0, 'packages' => []];
+        return [];
     }
     $out = (string)shell_exec(
-        typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
+        typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
     );
+    return typephp_parse_brew_outdated($out);
+}
+
+/** Parse `brew list --formula --versions` output text. */
+function typephp_parse_brew_installed(string $out, string $bin): array
+{
     $packages = [];
     foreach (explode("\n", $out) as $line) {
         $fields = typephp_split_fields(trim((string)$line));
@@ -50,10 +49,47 @@ function typephp_brew_installed(): array
     return ['binary' => $bin, 'total' => count($packages), 'packages' => $packages];
 }
 
-/** Parse `apt list --upgradable` output into structured rows. */
-function typephp_apt_upgradable(): array
+/** Parse `brew list --formula --versions` output on macOS. */
+function typephp_brew_installed(): array
 {
-    $out = (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'));
+    $bin = typephp_brew_binary();
+    if ($bin === '') {
+        return ['binary' => '', 'total' => 0, 'packages' => []];
+    }
+    $out = (string)shell_exec(
+        typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
+    );
+    return typephp_parse_brew_installed($out, $bin);
+}
+
+/** Parse `dpkg -l` output text into installed package rows. */
+function typephp_parse_dpkg_installed(string $out): array
+{
+    $installed = 0;
+    $packages = [];
+    foreach (explode("\n", $out) as $line) {
+        if (strpos($line, 'ii') !== 0) {
+            continue;
+        }
+        $fields = typephp_split_fields($line);
+        if (count($fields) < 3) {
+            continue;
+        }
+        $installed++;
+        if (count($packages) < 400) {
+            $packages[] = [
+                'name' => $fields[1],
+                'version' => $fields[2],
+                'description' => typephp_fields_tail($fields, 3),
+            ];
+        }
+    }
+    return ['total' => $installed, 'packages' => $packages];
+}
+
+/** Parse `apt list --upgradable` output text into structured rows. */
+function typephp_parse_apt_upgradable(string $out): array
+{
     $items = [];
     foreach (explode("\n", $out) as $line) {
         $line = trim((string)$line);
@@ -87,6 +123,44 @@ function typephp_apt_upgradable(): array
     return $items;
 }
 
+/** Parse `apt list --upgradable` command output. */
+function typephp_apt_upgradable(): array
+{
+    $out = (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'));
+    return typephp_parse_apt_upgradable($out);
+}
+
+/** Assemble the package inventory result from raw command outputs.
+ *  Shared by the synchronous command and the background async job. */
+function typephp_build_apt_result(string $installedOut, string $upgradableOut, string $bin): array
+{
+    if (typephp_is_macos()) {
+        $brew = typephp_parse_brew_installed($installedOut, $bin);
+        return [
+            'manager' => 'brew',
+            'available' => $bin !== '',
+            'apt_binary' => $bin,
+            'can_admin' => true,
+            'installed_total' => $brew['total'],
+            'packages' => $brew['packages'],
+            'upgradable' => typephp_parse_brew_outdated($upgradableOut),
+        ];
+    }
+    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
+    $dpkg = trim((string)shell_exec('command -v dpkg 2>/dev/null'));
+    $installed = $dpkg !== '' ? typephp_parse_dpkg_installed($installedOut) : ['total' => 0, 'packages' => []];
+    $upgradable = $apt !== '' ? typephp_parse_apt_upgradable($upgradableOut) : [];
+    return [
+        'manager' => 'apt',
+        'available' => $apt !== '' && $dpkg !== '',
+        'apt_binary' => $apt,
+        'can_admin' => typephp_has_sudo(),
+        'installed_total' => $installed['total'],
+        'packages' => $installed['packages'],
+        'upgradable' => $upgradable,
+    ];
+}
+
 function typephp_cmd_apt(array $payload): array
 {
     $cached = typephp_cache_get('apt', typephp_cache_force($payload) ? -1 : 60);
@@ -94,53 +168,30 @@ function typephp_cmd_apt(array $payload): array
         return $cached;
     }
     if (typephp_is_macos()) {
-        $brew = typephp_brew_installed();
-        $result = [
-            'manager' => 'brew',
-            'available' => $brew['binary'] !== '',
-            'apt_binary' => $brew['binary'],
-            'can_admin' => true,
-            'installed_total' => $brew['total'],
-            'packages' => $brew['packages'],
-            'upgradable' => typephp_brew_outdated(),
-        ];
+        $bin = typephp_brew_binary();
+        $installedOut = '';
+        $upgradableOut = '';
+        if ($bin !== '') {
+            $installedOut = (string)shell_exec(
+                typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
+            );
+            $upgradableOut = (string)shell_exec(
+                typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
+            );
+        }
+        $result = typephp_build_apt_result($installedOut, $upgradableOut, $bin);
         typephp_cache_set('apt', $result);
         return $result;
     }
-    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
     $dpkg = trim((string)shell_exec('command -v dpkg 2>/dev/null'));
-    $installed = 0;
-    $packages = [];
-    if ($dpkg !== '') {
-        $list = (string)shell_exec(typephp_timeout_cmd('15s', escapeshellarg($dpkg) . ' -l 2>/dev/null'));
-        foreach (explode("\n", $list) as $line) {
-            if (strpos($line, 'ii') !== 0) {
-                continue;
-            }
-            $fields = typephp_split_fields($line);
-            if (count($fields) < 3) {
-                continue;
-            }
-            $installed++;
-            if (count($packages) < 400) {
-                $packages[] = [
-                    'name' => $fields[1],
-                    'version' => $fields[2],
-                    'description' => typephp_fields_tail($fields, 3),
-                ];
-            }
-        }
-    }
-    $upgradable = $apt !== '' ? typephp_apt_upgradable() : [];
-    $result = [
-        'manager' => 'apt',
-        'available' => $apt !== '' && $dpkg !== '',
-        'apt_binary' => $apt,
-        'can_admin' => typephp_has_sudo(),
-        'installed_total' => $installed,
-        'packages' => $packages,
-        'upgradable' => $upgradable,
-    ];
+    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
+    $installedOut = $dpkg !== ''
+        ? (string)shell_exec(typephp_timeout_cmd('15s', escapeshellarg($dpkg) . ' -l 2>/dev/null'))
+        : '';
+    $upgradableOut = $apt !== ''
+        ? (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'))
+        : '';
+    $result = typephp_build_apt_result($installedOut, $upgradableOut, $dpkg);
     typephp_cache_set('apt', $result);
     return $result;
 }
