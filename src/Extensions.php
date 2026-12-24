@@ -80,17 +80,26 @@ function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtens
             $name = '';
             $key = typephp_ini_directive((string)$line, $name);
             if ($key !== '' && $name !== '') {
+                if (typephp_is_windows()) {
+                    $name = (string)preg_replace('/\.dll$/i', '', $name);
+                    $name = (string)preg_replace('/^php_/', '', $name);
+                }
                 $enabled[$name] = $iniFile;
             }
         }
     }
-    $files = glob($install->extensionDir . '/*.so');
+    $pattern = typephp_is_windows()
+        ? $install->extensionDir . '/*.dll'
+        : $install->extensionDir . '/*.so';
+    $files = glob($pattern);
     if (!is_array($files)) {
         return;
     }
     foreach ($files as $file) {
         $base = basename($file);
-        $name = substr($base, 0, strlen($base) - 3);
+        $name = typephp_is_windows()
+            ? preg_replace('/^php_/', '', substr($base, 0, strlen($base) - 4))
+            : substr($base, 0, strlen($base) - 3);
         $ext = new PhpExtension();
         $ext->name = $name;
         $ext->file = $file;

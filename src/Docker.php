@@ -7,14 +7,17 @@ function typephp_cmd_docker(array $payload): array
     if (count($cached) > 0) {
         return $cached;
     }
-    $bin = trim((string)shell_exec('command -v docker 2>/dev/null'));
+    $bin = typephp_cmd_available('docker');
     $result = [
         'available' => $bin !== '',
         'binary' => $bin,
         'version' => '',
-        'socket' => typephp_is_macos()
-            ? (string)getenv('DOCKER_HOST')
-            : '/var/run/docker.sock',
+        'socket' => typephp_is_windows()
+            ? ((string)getenv('DOCKER_HOST') !== ''
+                ? (string)getenv('DOCKER_HOST') : 'npipe:////./pipe/docker_engine')
+            : (typephp_is_macos()
+                ? (string)getenv('DOCKER_HOST')
+                : '/var/run/docker.sock'),
         'containers' => [],
         'images' => [],
         'error' => '',
@@ -75,7 +78,7 @@ function typephp_docker_control(array $payload, string $action): array
     if ($target === '' || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]*$/D', $target) !== 1) {
         return ['ok' => false, 'error' => 'invalid container name or id'];
     }
-    $bin = trim((string)shell_exec('command -v docker 2>/dev/null'));
+    $bin = typephp_cmd_available('docker');
     if ($bin === '') {
         return ['ok' => false, 'error' => 'docker not installed'];
     }
@@ -99,6 +102,9 @@ function typephp_docker_control(array $payload, string $action): array
 /** Run a Docker CLI command and capture its real exit code without blocking on prompts. */
 function typephp_docker_run(string $cmd, int $timeout): array
 {
+    if (typephp_is_windows()) {
+        return typephp_win_run_status($cmd . ' 2>&1');
+    }
     $out = (string)shell_exec(
         typephp_timeout_cmd((string)$timeout . 's', $cmd . ' 2>&1; echo __TYPEPHP_DOCKER_EXIT:$?')
     );
@@ -133,7 +139,7 @@ function typephp_docker_logs(array $payload): array
     if (count($cached) > 0) {
         return $cached;
     }
-    $bin = trim((string)shell_exec('command -v docker 2>/dev/null'));
+    $bin = typephp_cmd_available('docker');
     if ($bin === '') {
         return ['ok' => false, 'error' => 'docker not installed'];
     }
@@ -156,7 +162,7 @@ function typephp_docker_logs(array $payload): array
 /** Remove one image or prune dangling/unused images. */
 function typephp_docker_image_action(array $payload, string $kind): array
 {
-    $bin = trim((string)shell_exec('command -v docker 2>/dev/null'));
+    $bin = typephp_cmd_available('docker');
     if ($bin === '') {
         return ['ok' => false, 'error' => 'docker not installed'];
     }

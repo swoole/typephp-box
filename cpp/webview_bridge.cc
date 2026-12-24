@@ -1,10 +1,12 @@
 #include <phpx.h>
 #include "webview.h"
 
+#include <chrono>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <thread>
 
 using namespace php;
 
@@ -44,8 +46,68 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
     webview_eval(w, js.c_str());
 }
 
+static std::string typephp_call_dispatch(const std::string &request) {
+    Variant response = call(getFunction(String("typephp_dispatch")),
+                            {String(request.c_str())});
+    String text = response.toString();
+    return std::string(text.data(), text.length());
+}
+
+/** Headless IPC matrix for CI and Session-0 Windows hosts where WebView2
+ *  cannot create an interactive controller. */
+static Int typephp_headless_selftest() {
+    Variant report = call(getFunction(String("typephp_ipc_selftest")), {});
+    String text = report.toString();
+    std::string summary(text.data(), text.length());
+    printf("IPC_SELFTEST=%s\n", summary.c_str());
+    fflush(stdout);
+    size_t pos = summary.find("jobs=");
+    if (pos == std::string::npos) {
+        return 1;
+    }
+    std::string jobs = summary.substr(pos + 5);
+    size_t end = jobs.find(' ');
+    if (end != std::string::npos) {
+        jobs = jobs.substr(0, end);
+    }
+    size_t comma = jobs.find(',');
+    std::string ids[2] = {
+        comma == std::string::npos ? jobs : jobs.substr(0, comma),
+        comma == std::string::npos ? "" : jobs.substr(comma + 1)
+    };
+    for (int i = 0; i < 2; i++) {
+        if (ids[i].empty()) {
+            continue;
+        }
+        std::string req = "{\"id\":90,\"cmd\":\"async_job_status\",\"payload\":{\"job_id\":\""
+            + ids[i] + "\"}}";
+        std::string last;
+        for (int n = 0; n < 200; n++) {
+            last = typephp_call_dispatch(req);
+            if (last.find("\"state\":\"done\"") != std::string::npos
+                || last.find("\"state\":\"failed\"") != std::string::npos) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        }
+        printf("ASYNC_RESULT=%s\n", last.c_str());
+        fflush(stdout);
+    }
+    return 1;
+}
+
 Int php_webview_open(String title, String html, Int width, Int height,
                      String dispatcher) {
+    const char *single = getenv("TYPEPHP_IPC_CMD");
+    if (single != NULL) {
+        std::string res = typephp_call_dispatch(single);
+        printf("IPC_SINGLE=%s\n", res.c_str());
+        fflush(stdout);
+        return 1;
+    }
+    if (getenv("TYPEPHP_IPC_SELFTEST") != NULL) {
+        return typephp_headless_selftest();
+    }
     g_dispatcher = std::string(dispatcher.data(), dispatcher.length());
     g_selftest = getenv("TYPEPHP_WEBVIEW_SELFTEST") != NULL;
     if (g_selftest) {

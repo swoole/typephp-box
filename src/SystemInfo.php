@@ -35,6 +35,23 @@ function typephp_system_os(): array
         'id' => '',
         'version_id' => '',
     ];
+    if (typephp_is_windows()) {
+        $raw = typephp_ps_first_line(
+            '$os=Get-CimInstance Win32_OperatingSystem; '
+            . '$os.Caption + "|" + $os.Version + "|" + [Environment]::OSVersion.Version.ToString()'
+        );
+        $parts = explode('|', $raw);
+        if (count($parts) >= 3) {
+            $result['distro'] = trim($parts[0]) . ' ' . trim($parts[1]);
+            $result['version_id'] = trim($parts[1]);
+            $result['kernel'] = trim($parts[2]);
+        } else {
+            $result['distro'] = 'Windows';
+        }
+        $result['id'] = 'windows';
+        $result['uname'] = 'Windows NT ' . $result['kernel'] . ' ' . $result['arch'];
+        return $result;
+    }
     if (typephp_is_macos()) {
         $version = typephp_sw_vers('-productVersion');
         $build = typephp_sw_vers('-buildVersion');
@@ -80,6 +97,24 @@ function typephp_system_cpu(): array
     $logical = 0;
     $coresPerSocket = 0;
     $sockets = [];
+    if (typephp_is_windows()) {
+        $raw = typephp_ps_first_line(
+            '$c=@(Get-CimInstance Win32_Processor); '
+            . '[Environment]::ProcessorCount + "|" + $c[0].Name + "|" + '
+            . '(($c | Measure-Object -Property NumberOfCores -Sum).Sum) + "|" + $c.Count'
+        );
+        $parts = explode('|', $raw);
+        $logical = count($parts) >= 1 ? (int)$parts[0] : 0;
+        $model = count($parts) >= 2 && trim($parts[1]) !== '' ? trim($parts[1]) : 'unknown';
+        $cores = count($parts) >= 3 ? (int)$parts[2] : 0;
+        $socketCount = count($parts) >= 4 ? (int)$parts[3] : 1;
+        return [
+            'model' => $model,
+            'logical' => $logical > 0 ? $logical : 1,
+            'cores' => $cores > 0 ? $cores : $logical,
+            'sockets' => $socketCount > 0 ? $socketCount : 1,
+        ];
+    }
     if (typephp_is_macos()) {
         $model = typephp_sysctl_string('machdep.cpu.brand_string');
         $logical = (int)typephp_sysctl_string('hw.ncpu');
@@ -135,7 +170,27 @@ function typephp_system_memory(): array
     $free = 0.0;
     $swapTotal = 0.0;
     $swapFree = 0.0;
-    if (typephp_is_macos()) {
+    if (typephp_is_windows()) {
+        $raw = typephp_ps_first_line(
+            '$os=Get-CimInstance Win32_OperatingSystem; '
+            . '[math]::Round([double]$os.TotalVisibleMemorySize*1024) + "|" + '
+            . '[math]::Round([double]$os.FreePhysicalMemory*1024)'
+        );
+        $parts = explode('|', $raw);
+        if (count($parts) >= 2) {
+            $total = (float)$parts[0];
+            $free = (float)$parts[1];
+            $available = $free;
+        }
+        $swap = typephp_ps_first_line(
+            '$p=@(Get-CimInstance Win32_PageFileUsage -ErrorAction SilentlyContinue); '
+            . 'if($p.Count -gt 0){($p | Measure-Object -Property AllocatedBaseSize -Sum).Sum}'
+        );
+        if ($swap !== '') {
+            $swapTotal = (float)$swap * 1024 * 1024;
+            $swapFree = $swapTotal;
+        }
+    } else if (typephp_is_macos()) {
         $total = (float)typephp_sysctl_string('hw.memsize');
         $vmStat = (string)shell_exec('vm_stat 2>/dev/null');
         $pageSize = 4096;
@@ -209,6 +264,36 @@ function typephp_system_memory(): array
 function typephp_system_disks(): array
 {
     $items = [];
+    if (typephp_is_windows()) {
+        $raw = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { '
+            . '$_.DeviceID + "|" + [math]::Round([double]$_.Size) + "|" + '
+            . '[math]::Round([double]$_.FreeSpace) }'
+        ));
+        foreach (explode("\n", $raw) as $line) {
+            $line = trim((string)$line);
+            if ($line === '') {
+                continue;
+            }
+            $cols = explode('|', $line);
+            if (count($cols) < 3) {
+                continue;
+            }
+            $size = (float)$cols[1];
+            $available = (float)$cols[2];
+            $used = $size > $available ? $size - $available : 0.0;
+            $percent = $size > 0 ? (string)round(($used / $size) * 100, 1) : '0';
+            $items[] = [
+                'filesystem' => $cols[0],
+                'mount' => $cols[0] . '\\',
+                'size_human' => typephp_human_bytes($size),
+                'used_human' => typephp_human_bytes($used),
+                'available_human' => typephp_human_bytes($available),
+                'percent' => $percent,
+            ];
+        }
+        return $items;
+    }
     $raw = trim((string)shell_exec(
         typephp_is_macos() ? 'df -P 2>/dev/null' : 'df -P -x tmpfs -x devtmpfs 2>/dev/null'
     ));
@@ -249,6 +334,47 @@ function typephp_system_disks(): array
 function typephp_system_network(): array
 {
     $items = [];
+    if (typephp_is_windows()) {
+        $addrRaw = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | '
+            . 'Where-Object {$_.IPAddress -ne "127.0.0.1"} | Select-Object -ExpandProperty IPAddress'
+        ));
+        $addrs = [];
+        foreach (explode("\n", $addrRaw) as $line) {
+            $addr = trim((string)$line);
+            if ($addr !== '') {
+                $addrs[] = $addr;
+            }
+        }
+        $statRaw = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-CimInstance Win32_PerfRawData_Tcpip_NetworkInterface -ErrorAction SilentlyContinue | '
+            . 'ForEach-Object { $_.Name + "|" + $_.BytesReceivedPersec + "|" + $_.BytesSentPersec + "|" + '
+            . '$_.PacketsReceivedPersec + "|" + $_.PacketsSentPersec }'
+        ));
+        foreach (explode("\n", $statRaw) as $line) {
+            $line = trim((string)$line);
+            if ($line === '') {
+                continue;
+            }
+            $cols = explode('|', $line);
+            if (count($cols) < 5) {
+                continue;
+            }
+            $rx = (float)$cols[1];
+            $tx = (float)$cols[2];
+            $iface = trim((string)$cols[0]);
+            $items[] = [
+                'iface' => $iface,
+                'rx' => (int)$rx,
+                'tx' => (int)$tx,
+                'rx_human' => typephp_human_bytes($rx),
+                'tx_human' => typephp_human_bytes($tx),
+                'rx_packets' => (int)$cols[3],
+                'tx_packets' => (int)$cols[4],
+            ];
+        }
+        return ['addresses' => implode(' ', $addrs), 'interfaces' => $items];
+    }
     if (typephp_is_macos()) {
         $addrs = [];
         foreach (explode("\n", (string)shell_exec('ifconfig 2>/dev/null')) as $line) {
@@ -313,7 +439,15 @@ function typephp_system_uptime_load(): array
 {
     $seconds = 0;
     $load = ['0', '0', '0'];
-    if (typephp_is_macos()) {
+    if (typephp_is_windows()) {
+        $raw = typephp_ps_first_line(
+            '$b=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime; '
+            . '[math]::Floor(((Get-Date)-$b).TotalSeconds)'
+        );
+        if ($raw !== '') {
+            $seconds = (int)$raw;
+        }
+    } else if (typephp_is_macos()) {
         $boot = typephp_sysctl_string('kern.boottime');
         if (preg_match('/sec\s*=\s*(\d+)/', $boot, $m) === 1) {
             $seconds = time() - (int)$m[1];
@@ -391,7 +525,12 @@ function typephp_cmd_env_vars(): array
         return $cached;
     }
     $vars = [];
-    if (typephp_is_macos()) {
+    if (typephp_is_windows()) {
+        $separator = "\n";
+        $raw = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-ChildItem Env: | ForEach-Object { $_.Name + "=" + $_.Value }'
+        ));
+    } else if (typephp_is_macos()) {
         $separator = "\n";
         $raw = (string)shell_exec('env 2>/dev/null');
     } else {

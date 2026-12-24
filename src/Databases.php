@@ -15,6 +15,19 @@ function typephp_db_last_colon(string $text): int
 function typephp_db_listening_ports(): array
 {
     $ports = [];
+    if (typephp_is_windows()) {
+        $raw = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | '
+            . 'Select-Object -ExpandProperty LocalPort'
+        ));
+        foreach (explode("\n", $raw) as $line) {
+            $port = trim((string)$line);
+            if (preg_match('/^[0-9]+$/D', $port) === 1) {
+                $ports[$port] = true;
+            }
+        }
+        return $ports;
+    }
     if (typephp_is_macos()) {
         $out = (string)shell_exec(typephp_timeout_cmd('5s', 'lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null'));
         foreach (explode("\n", $out) as $line) {
@@ -44,7 +57,7 @@ function typephp_db_listening_ports(): array
 
 function typephp_db_containers(): array
 {
-    $bin = trim((string)shell_exec('command -v docker 2>/dev/null'));
+    $bin = typephp_cmd_available('docker');
     if ($bin === '') {
         return [];
     }
@@ -124,6 +137,9 @@ function typephp_cmd_databases(array $payload): array
         $detail = $clientVersion;
         if ($listening && $chosen !== '') {
             $probe = str_replace('%s', escapeshellarg($clients[$chosen]), $entry['probe']);
+            if (typephp_is_windows()) {
+                $probe = typephp_win_cmd($probe);
+            }
             $first = typephp_probe_first_line(typephp_timeout_cmd('3s', $probe));
             if (strpos(strtolower($first), 'denied') !== false
                 || strpos(strtolower($first), 'noauth') !== false
@@ -162,7 +178,7 @@ function typephp_cmd_databases(array $payload): array
 /** Run one redis-cli command against loopback with a hard timeout. */
 function typephp_db_redis_run(string $args, int $timeout): string
 {
-    $bin = trim((string)shell_exec('command -v redis-cli 2>/dev/null'));
+    $bin = typephp_cmd_available('redis-cli');
     if ($bin === '') {
         return 'redis-cli not found';
     }
@@ -263,12 +279,12 @@ function typephp_db_redis_flush(array $payload): array
 function typephp_db_sqlite_inspect(array $payload): array
 {
     $path = isset($payload['path']) ? (string)$payload['path'] : '';
-    if ($path === '' || $path[0] !== '/'
+    if (!typephp_is_absolute_path($path)
         || preg_match('/\.(db|sqlite|sqlite3)$/D', $path) !== 1
         || !is_file($path)) {
         return ['ok' => false, 'error' => 'invalid or missing SQLite file'];
     }
-    $bin = trim((string)shell_exec('command -v sqlite3 2>/dev/null'));
+    $bin = typephp_cmd_available('sqlite3');
     if ($bin === '') {
         return ['ok' => false, 'error' => 'sqlite3 not found'];
     }

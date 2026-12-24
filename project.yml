@@ -7,9 +7,10 @@ sources:
   - src
   - cpp
 
-# macOS WKWebView backend is built with project.macos.yml instead.
+# macOS WKWebView and Windows WebView2 backends use their own project YAML.
 ignore:
   - cpp/macos
+  - cpp/windows
 
 embedded-files:
   - ui

@@ -130,10 +130,84 @@ function typephp_apt_upgradable(): array
     return typephp_parse_apt_upgradable($out);
 }
 
+/** Parse Windows registry uninstall entries into installed program rows. */
+function typephp_parse_win_installed(string $out): array
+{
+    $packages = [];
+    $seen = [];
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        if ($line === '') {
+            continue;
+        }
+        $cols = explode('|', $line);
+        $name = trim(isset($cols[0]) ? $cols[0] : '');
+        if ($name === '' || isset($seen[$name])) {
+            continue;
+        }
+        $seen[$name] = 1;
+        $packages[] = [
+            'name' => $name,
+            'version' => trim(isset($cols[1]) ? $cols[1] : ''),
+            'description' => trim(isset($cols[2]) ? $cols[2] : ''),
+        ];
+    }
+    return ['total' => count($packages), 'packages' => $packages];
+}
+
+/** Parse `winget upgrade` table output into upgradable rows. */
+function typephp_parse_winget_upgradable(string $out): array
+{
+    $items = [];
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        if ($line === '' || strpos($line, '---') === 0 || strpos($line, 'Name ') === 0
+            || strpos(strtolower($line), 'no available upgrades') !== false) {
+            continue;
+        }
+        $fields = typephp_split_fields($line);
+        if (count($fields) < 4) {
+            continue;
+        }
+        $items[] = [
+            'name' => $fields[0],
+            'installed' => $fields[2],
+            'candidate' => $fields[3],
+            'suite' => 'winget',
+        ];
+    }
+    return $items;
+}
+
+/** PowerShell script dumping installed programs from Windows uninstall registry keys. */
+function typephp_win_installed_ps(): string
+{
+    return '$keys=@('
+        . "'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+        . "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',"
+        . "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'); "
+        . 'Get-ItemProperty $keys -ErrorAction SilentlyContinue | '
+        . 'Where-Object {$_.DisplayName -and -not $_.SystemComponent} | '
+        . 'ForEach-Object { $_.DisplayName + "|" + $_.DisplayVersion + "|" + $_.Publisher } | '
+        . 'Sort-Object -Unique';
+}
+
 /** Assemble the package inventory result from raw command outputs.
  *  Shared by the synchronous command and the background async job. */
 function typephp_build_apt_result(string $installedOut, string $upgradableOut, string $bin): array
 {
+    if (typephp_is_windows()) {
+        $installed = typephp_parse_win_installed($installedOut);
+        return [
+            'manager' => 'winget',
+            'available' => $bin !== '',
+            'apt_binary' => $bin,
+            'can_admin' => typephp_is_root(),
+            'installed_total' => $installed['total'],
+            'packages' => $installed['packages'],
+            'upgradable' => typephp_parse_winget_upgradable($upgradableOut),
+        ];
+    }
     if (typephp_is_macos()) {
         $brew = typephp_parse_brew_installed($installedOut, $bin);
         return [
@@ -166,6 +240,19 @@ function typephp_cmd_apt(array $payload): array
     $cached = typephp_cache_get('apt', typephp_cache_force($payload) ? -1 : 60);
     if (count($cached) > 0) {
         return $cached;
+    }
+    if (typephp_is_windows()) {
+        $bin = typephp_cmd_available('winget');
+        $installedOut = (string)preg_replace('/\r/', '', typephp_ps_run(typephp_win_installed_ps()));
+        $upgradableOut = '';
+        if ($bin !== '') {
+            $upgradableOut = trim((string)shell_exec(
+                escapeshellarg($bin) . ' upgrade --accept-source-agreements 2>&1'
+            ));
+        }
+        $result = typephp_build_apt_result($installedOut, $upgradableOut, $bin);
+        typephp_cache_set('apt', $result);
+        return $result;
     }
     if (typephp_is_macos()) {
         $bin = typephp_brew_binary();
@@ -202,7 +289,9 @@ function typephp_apt_mutate(array $payload, string $kind): array
     $pkg = '';
     if ($kind !== 'update' && $kind !== 'upgrade') {
         $pkg = isset($payload['package']) ? (string)$payload['package'] : '';
-        $pattern = typephp_is_macos() ? '/^[a-z0-9][a-z0-9+@.-]+$/D' : '/^[a-z0-9][a-z0-9+.-]+$/D';
+        $pattern = (typephp_is_macos() || typephp_is_windows())
+            ? '/^[A-Za-z0-9][A-Za-z0-9+@.-]+$/D'
+            : '/^[a-z0-9][a-z0-9+.-]+$/D';
         if ($pkg === '' || preg_match($pattern, $pkg) !== 1) {
             return ['ok' => false, 'error' => 'invalid package name'];
         }
@@ -237,6 +326,29 @@ function typephp_apt_mutate(array $payload, string $kind): array
             typephp_cache_clear_dynamic();
         }
         return ['ok' => $ok, 'action' => $kind, 'code' => $code, 'output' => $out];
+    }
+    if (typephp_is_windows()) {
+        $winget = typephp_cmd_available('winget');
+        if ($winget === '') {
+            return ['ok' => false, 'error' => 'winget 不可用；Windows 包管理当前仅只读展示已安装程序'];
+        }
+        $cmd = escapeshellarg($winget) . ' ';
+        if ($kind === 'update') {
+            $cmd .= 'source update --accept-source-agreements';
+        } else if ($kind === 'upgrade') {
+            $cmd .= 'upgrade --all --accept-source-agreements --accept-package-agreements';
+        } else {
+            $verb = $kind === 'remove' ? 'uninstall' : 'install';
+            $cmd .= $verb . ' --id ' . escapeshellarg($pkg)
+                . ' --accept-source-agreements --accept-package-agreements';
+        }
+        $out = trim((string)shell_exec($cmd . ' 2>&1'));
+        $ok = strpos(strtolower($out), 'failed') === false
+            && strpos(strtolower($out), 'error') === false;
+        if ($ok) {
+            typephp_cache_clear_dynamic();
+        }
+        return ['ok' => $ok, 'action' => $kind, 'output' => $out];
     }
     if (!typephp_has_sudo()) {
         return ['ok' => false, 'error' => '需要 root 权限：当前账户无法免密 sudo，请在终端执行 sudo apt-get 操作'];
@@ -279,6 +391,32 @@ function typephp_apt_search(array $payload): array
     $q = isset($payload['q']) ? (string)$payload['q'] : '';
     if (strlen($q) < 2 || preg_match('/^[A-Za-z0-9_.+-]+$/D', $q) !== 1) {
         return ['ok' => false, 'error' => 'invalid search query', 'items' => []];
+    }
+    if (typephp_is_windows()) {
+        $winget = typephp_cmd_available('winget');
+        if ($winget === '') {
+            return ['ok' => false, 'error' => 'winget not found', 'items' => []];
+        }
+        $out = trim((string)shell_exec(
+            escapeshellarg($winget) . ' search ' . escapeshellarg($q)
+                . ' --accept-source-agreements 2>&1'
+        ));
+        $items = [];
+        foreach (explode("\n", $out) as $line) {
+            $line = trim((string)$line);
+            if ($line === '' || strpos($line, '---') === 0 || strpos($line, 'Name ') === 0) {
+                continue;
+            }
+            $fields = typephp_split_fields($line);
+            if (count($fields) < 3) {
+                continue;
+            }
+            $items[] = ['name' => $fields[0], 'description' => $fields[1] . ' - ' . $fields[2]];
+            if (count($items) >= 100) {
+                break;
+            }
+        }
+        return ['ok' => true, 'q' => $q, 'items' => $items];
     }
     if (typephp_is_macos()) {
         $brew = typephp_brew_binary();

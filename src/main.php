@@ -18,13 +18,13 @@ function main(): void
     $css = (string)file_get_contents(__DIR__ . '/../ui/style.css');
     $js = (string)file_get_contents(__DIR__ . '/../ui/app.js');
     $html = str_replace('<!--NAV-->', $nav->renderButtons(), $html);
-    $themeFile = (string)getenv('HOME') . '/.typephp/flyenv-theme';
+    $themeFile = typephp_home_dir() . '/.typephp/flyenv-theme';
     $theme = is_file($themeFile) ? trim((string)file_get_contents($themeFile)) : 'dark';
     if ($theme !== 'light') {
         $theme = 'dark';
     }
     $html = str_replace('<html lang="zh-CN">', '<html lang="zh-CN" data-theme="' . $theme . '">', $html);
-    $installFile = (string)getenv('HOME') . '/.typephp/flyenv-install';
+    $installFile = typephp_home_dir() . '/.typephp/flyenv-install';
     $initialInstall = is_file($installFile) ? trim((string)file_get_contents($installFile)) : '';
     if (strpos($initialInstall, '"') !== false || strpos($initialInstall, "\n") !== false
         || strpos($initialInstall, '<') !== false) {

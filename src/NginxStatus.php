@@ -44,6 +44,12 @@ function typephp_nginx_directive(string $line, string &$key, string &$value): bo
 
 function typephp_scan_nginx_processes(std::map<string, int> $masters): void
 {
+    if (typephp_is_windows()) {
+        foreach (typephp_win_process_map('nginx%') as $cmd => $pid) {
+            $masters[(string)$cmd] = $pid;
+        }
+        return;
+    }
     if (typephp_is_macos()) {
         $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
         foreach ($lines as $line) {
@@ -77,27 +83,31 @@ function typephp_scan_nginx_processes(std::map<string, int> $masters): void
 function typephp_probe_nginx(std::map<string, int> $masters, bool $withDetails): NginxStatus
 {
     $status = new NginxStatus();
-    $binCandidates = [
-        '/usr/sbin/nginx',
-        '/usr/local/nginx/sbin/nginx',
-        '/usr/local/sbin/nginx',
-        '/opt/nginx/sbin/nginx',
-        '/opt/homebrew/bin/nginx',
-        '/usr/local/bin/nginx',
-    ];
+    $binCandidates = typephp_is_windows()
+        ? ['C:/nginx/nginx.exe', 'C:/tools/nginx/nginx.exe', 'D:/nginx/nginx.exe', 'C:/Program Files/nginx/nginx.exe']
+        : [
+            '/usr/sbin/nginx',
+            '/usr/local/nginx/sbin/nginx',
+            '/usr/local/sbin/nginx',
+            '/opt/nginx/sbin/nginx',
+            '/opt/homebrew/bin/nginx',
+            '/usr/local/bin/nginx',
+        ];
     foreach ($binCandidates as $bin) {
         if (is_file($bin)) {
             $status->binary = $bin;
             break;
         }
     }
-    $confCandidates = [
-        '/etc/nginx/nginx.conf',
-        '/usr/local/nginx/conf/nginx.conf',
-        '/opt/nginx/conf/nginx.conf',
-        '/opt/homebrew/etc/nginx/nginx.conf',
-        '/usr/local/etc/nginx/nginx.conf',
-    ];
+    $confCandidates = typephp_is_windows()
+        ? ['C:/nginx/conf/nginx.conf', 'C:/tools/nginx/conf/nginx.conf', 'D:/nginx/conf/nginx.conf']
+        : [
+            '/etc/nginx/nginx.conf',
+            '/usr/local/nginx/conf/nginx.conf',
+            '/opt/nginx/conf/nginx.conf',
+            '/opt/homebrew/etc/nginx/nginx.conf',
+            '/usr/local/etc/nginx/nginx.conf',
+        ];
     foreach ($masters as $cmd => $pid) {
         $status->running = true;
         $status->masterPid = $pid;

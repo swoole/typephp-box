@@ -13,12 +13,12 @@ function typephp_find_install(std::vector<PhpInstallation> $installs, string $pa
 
 function typephp_saved_install_path(): string
 {
-    $file = (string)getenv('HOME') . '/.typephp/flyenv-install';
+    $file = typephp_home_dir() . '/.typephp/flyenv-install';
     if (!is_file($file)) {
         return '';
     }
     $path = trim((string)file_get_contents($file));
-    if ($path === '' || $path[0] !== '/' || strpos($path, "\n") !== false || strpos($path, "\r") !== false) {
+    if (!typephp_is_absolute_path($path) || strpos($path, "\n") !== false || strpos($path, "\r") !== false) {
         return '';
     }
     return $path;
@@ -26,10 +26,10 @@ function typephp_saved_install_path(): string
 
 function typephp_save_install_path(string $path): bool
 {
-    if ($path === '' || $path[0] !== '/' || strpos($path, "\n") !== false || strpos($path, "\r") !== false) {
+    if (!typephp_is_absolute_path($path) || strpos($path, "\n") !== false || strpos($path, "\r") !== false) {
         return false;
     }
-    $dir = (string)getenv('HOME') . '/.typephp';
+    $dir = typephp_home_dir() . '/.typephp';
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
@@ -89,6 +89,12 @@ function typephp_fields_tail(array $fields, int $start): string
 
 function typephp_is_root(): bool
 {
+    if (typephp_is_windows()) {
+        $role = typephp_ps_first_line('([Security.Principal.WindowsPrincipal] '
+            . '[Security.Principal.WindowsIdentity]::GetCurrent())'
+            . '.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)');
+        return $role === 'True';
+    }
     return trim((string)shell_exec('id -u 2>/dev/null')) === '0';
 }
 
@@ -98,6 +104,11 @@ function typephp_has_sudo(): bool
     $cached = typephp_cache_get('sudo_available', 60);
     if (count($cached) > 0) {
         return isset($cached['ok']) && $cached['ok'] === true;
+    }
+    if (typephp_is_windows()) {
+        $ok = typephp_is_root();
+        typephp_cache_set('sudo_available', ['ok' => $ok]);
+        return $ok;
     }
     $ok = typephp_is_root() || trim((string)shell_exec(typephp_timeout_cmd('3s', 'sudo -n true 2>&1'))) === '';
     typephp_cache_set('sudo_available', ['ok' => $ok]);

@@ -1,5 +1,11 @@
 <?php
 
+/** Encode an IPC response with malformed UTF-8 neutralized. */
+function typephp_ipc_json(array $data): string
+{
+    return (string)json_encode(typephp_json_clean($data));
+}
+
 /** JSON IPC entry called from cpp/webview_bridge.cc (WebKitGTK message handler). */
 function typephp_dispatch(string $request_json): string
 {
@@ -12,7 +18,7 @@ function typephp_dispatch(string $request_json): string
     try {
         if ($cmd === 'theme_set') {
             $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
-            $dir = (string)getenv('HOME') . '/.typephp';
+            $dir = typephp_home_dir() . '/.typephp';
             if (!is_dir($dir)) {
                 mkdir($dir, 0755, true);
             }
@@ -20,26 +26,26 @@ function typephp_dispatch(string $request_json): string
             if (is_dir($dir)) {
                 file_put_contents($file, $theme, LOCK_EX);
             }
-            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['theme' => $theme]]);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['theme' => $theme]]);
         }
         if ($cmd === 'selection_set') {
             $path = isset($payload['path']) ? (string)$payload['path'] : '';
             $ok = typephp_save_install_path($path);
             typephp_cache_clear_dynamic();
-            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => $ok, 'path' => $path]]);
         }
         if ($cmd === 'async_job_start') {
             $result = typephp_async_job_start($payload);
-            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
         }
         if ($cmd === 'async_job_status') {
             $result = typephp_async_job_status($payload);
-            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
         }
         $systemAction = SystemActionId::tryFrom($cmd);
         if ($systemAction !== null) {
             $result = typephp_route_system_action($systemAction, $payload);
-            return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
         }
         $module = ModuleId::tryFrom($cmd);
         if ($module !== null) {
@@ -51,8 +57,8 @@ function typephp_dispatch(string $request_json): string
                 ? typephp_route_action($action, $payload)
                 : ['error' => 'unknown command: ' . $cmd];
         }
-        return (string)json_encode(['id' => $id, 'ok' => true, 'result' => $result]);
+        return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
     } catch (Throwable $e) {
-        return (string)json_encode(['id' => $id, 'ok' => false, 'error' => $e->getMessage()]);
+        return typephp_ipc_json(['id' => $id, 'ok' => false, 'error' => $e->getMessage()]);
     }
 }

@@ -37,14 +37,24 @@ function typephp_probe_bin_map(array $names): array
     if (count($clean) === 0) {
         return [];
     }
-    $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
-        'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
-    if (typephp_is_macos()) {
-        $loop = 'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ' . $loop;
+    if (typephp_is_windows()) {
+        $parts = [];
+        foreach ($clean as $bin) {
+            $parts[] = '$c=@(Get-Command ' . $bin . ' -ErrorAction SilentlyContinue | Where-Object {$_.Source}); '
+                . 'if($c.Count -gt 0){' . typephp_ps_quote($bin) . ' + "=" + $c[0].Source}';
+        }
+        $out = (string)preg_replace('/\r/', '', typephp_ps_run(implode('; ', $parts)));
+    } else {
+        $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
+            'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
+        if (typephp_is_macos()) {
+            $loop = 'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ' . $loop;
+        }
+        $out = (string)shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
     }
-    $out = (string)shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
     $found = [];
     foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
         $eq = strpos($line, '=');
         if ($eq === false || $eq === 0) {
             continue;
@@ -57,6 +67,9 @@ function typephp_probe_bin_map(array $names): array
 function typephp_probe_version(string $binPath, string $template): string
 {
     $cmd = str_replace('%s', escapeshellarg($binPath), $template);
+    if (typephp_is_windows()) {
+        $cmd = typephp_win_cmd($cmd);
+    }
     return typephp_probe_first_line(typephp_timeout_cmd('3s', $cmd));
 }
 

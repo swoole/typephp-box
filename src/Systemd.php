@@ -80,10 +80,55 @@ function typephp_systemd_units(string $scope): array
     return typephp_parse_systemd_units($out, $scope);
 }
 
+/** Parse `Get-Service` tab-separated output as Windows service rows. */
+function typephp_parse_windows_services(string $out, string $scope): array
+{
+    $units = [];
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        if ($line === '') {
+            continue;
+        }
+        $cols = explode("\t", $line);
+        if (count($cols) < 3 || $cols[0] === '') {
+            continue;
+        }
+        $status = trim($cols[2]);
+        $running = strcasecmp($status, 'Running') === 0;
+        $units[] = [
+            'unit' => trim($cols[0]),
+            'load' => 'windows',
+            'active' => $running ? 'active' : 'inactive',
+            'sub' => $running ? 'running' : 'stopped',
+            'description' => trim($cols[1]) . ' (' . $status . ')',
+            'scope' => $scope,
+        ];
+    }
+    return $units;
+}
+
 /** Assemble the service inventory result from raw command outputs.
  *  Shared by the synchronous command and the background async job. */
 function typephp_build_systemd_result(string $systemOut, string $userOut, string $bin): array
 {
+    if (typephp_is_windows()) {
+        $units = typephp_parse_windows_services($systemOut, 'system');
+        $counts = ['total' => count($units), 'running' => 0, 'failed' => 0, 'user' => 0];
+        foreach ($units as $unit) {
+            if ($unit['sub'] === 'running') {
+                $counts['running']++;
+            }
+        }
+        return [
+            'manager' => 'windows',
+            'available' => true,
+            'binary' => 'sc.exe',
+            'can_admin' => typephp_is_root(),
+            'counts' => $counts,
+            'units' => $units,
+            'user_units' => [],
+        ];
+    }
     if (typephp_is_macos()) {
         $units = typephp_parse_launchd_units($systemOut, 'system');
         $userUnits = typephp_parse_launchd_units($userOut, 'user');
@@ -117,6 +162,15 @@ function typephp_cmd_systemd(array $payload): array
     if (count($cached) > 0) {
         return $cached;
     }
+    if (typephp_is_windows()) {
+        $out = (string)preg_replace('/\r/', '', typephp_ps_run(
+            'Get-Service -ErrorAction SilentlyContinue | ForEach-Object { '
+            . '$_.Name + [char]9 + $_.DisplayName + [char]9 + $_.Status }'
+        ));
+        $result = typephp_build_systemd_result($out, '', 'sc.exe');
+        typephp_cache_set('systemd', $result);
+        return $result;
+    }
     $bin = trim((string)shell_exec(
         typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
     ));
@@ -142,12 +196,48 @@ function typephp_cmd_systemd(array $payload): array
     return $result;
 }
 
+/** Run one Windows service verb on a validated service name. */
+function typephp_systemd_control_windows(string $unit, string $action): array
+{
+    if (!typephp_is_root()) {
+        return ['ok' => false, 'error' => 'Windows 服务启停需要管理员权限（此处仅只读展示）'];
+    }
+    $verbs = [
+        'start' => 'Start-Service',
+        'stop' => 'Stop-Service',
+        'restart' => 'Restart-Service',
+        'enable' => 'Set-Service -StartupType Automatic',
+        'disable' => 'Set-Service -StartupType Disabled',
+    ];
+    if (!isset($verbs[$action])) {
+        return ['ok' => false, 'error' => 'unsupported service action'];
+    }
+    $ps = $verbs[$action] . ' -Name ' . typephp_ps_quote($unit) . ' -ErrorAction Continue';
+    $out = trim((string)preg_replace('/\r/', '', typephp_ps_run($ps)));
+    $ok = strpos(strtolower($out), 'error') === false
+        && strpos(strtolower($out), 'denied') === false
+        && strpos(strtolower($out), 'cannot') === false;
+    if ($ok) {
+        typephp_cache_clear_dynamic();
+    }
+    return ['ok' => $ok, 'action' => $action, 'unit' => $unit, 'scope' => 'system', 'output' => $out];
+}
+
 /** Run a systemctl verb on one validated service unit. */
 function typephp_systemd_control(array $payload, string $action): array
 {
     $unit = isset($payload['unit']) ? (string)$payload['unit'] : '';
     $scope = isset($payload['scope']) && $payload['scope'] === 'user' ? 'user' : 'system';
-    if ($unit === '' || preg_match('/^[A-Za-z0-9_@.:-]+\.service$/D', $unit) !== 1) {
+    if ($unit === '') {
+        return ['ok' => false, 'error' => 'invalid service unit'];
+    }
+    if (typephp_is_windows()) {
+        if (preg_match('/^[A-Za-z0-9_.-]+$/D', $unit) !== 1) {
+            return ['ok' => false, 'error' => 'invalid Windows service name'];
+        }
+        return typephp_systemd_control_windows($unit, $action);
+    }
+    if (preg_match('/^[A-Za-z0-9_@.:-]+\.service$/D', $unit) !== 1) {
         return ['ok' => false, 'error' => 'invalid service unit'];
     }
     if (typephp_is_macos()) {

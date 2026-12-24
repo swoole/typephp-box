@@ -5,14 +5,17 @@
 function typephp_cache_file(string $key): string
 {
     $safe = preg_replace('/[^A-Za-z0-9_.:-]/', '_', $key);
-    return (string)getenv('HOME') . '/.typephp/flyenv-cache/' . $safe . '.json';
+    if (typephp_is_windows()) {
+        $safe = str_replace(':', '_', $safe);
+    }
+    return typephp_home_dir() . '/.typephp/flyenv-cache/' . $safe . '.json';
 }
 
 /** Clear volatile caches after a state-changing operation.
  *  Static probes (language runtimes, OS/CPU, php-config details) stay warm. */
 function typephp_cache_clear_dynamic(): void
 {
-    $dir = (string)getenv('HOME') . '/.typephp/flyenv-cache';
+    $dir = typephp_home_dir() . '/.typephp/flyenv-cache';
     $files = glob($dir . '/*.json');
     if (!is_array($files)) {
         return;
@@ -52,7 +55,7 @@ function typephp_cache_get(string $key, int $ttl): array
 
 function typephp_cache_set(string $key, array $data): void
 {
-    $dir = (string)getenv('HOME') . '/.typephp/flyenv-cache';
+    $dir = typephp_home_dir() . '/.typephp/flyenv-cache';
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
@@ -61,7 +64,7 @@ function typephp_cache_set(string $key, array $data): void
     }
     $file = typephp_cache_file($key);
     $tmp = $file . '.tmp';
-    $payload = ['t' => time(), 'data' => $data];
+    $payload = ['t' => time(), 'data' => typephp_json_clean($data)];
     if (file_put_contents($tmp, (string)json_encode($payload), LOCK_EX) !== false) {
         rename($tmp, $file);
     }

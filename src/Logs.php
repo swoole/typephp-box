@@ -45,7 +45,7 @@ function typephp_ini_last_value(string $file, string $key): string
 
 function typephp_resolve_log_path(string $baseDir, string $path): string
 {
-    if ($path === '' || $path[0] === '/') {
+    if ($path === '' || typephp_is_absolute_path($path)) {
         return $path;
     }
     return rtrim($baseDir, '/') . '/' . $path;
@@ -104,6 +104,10 @@ function typephp_scan_log_sources(
     }
     typephp_add_log_source($seen, $out, 'php_error', 'php', 'PHP Error Log', $install->path . '/var/log/php_errors.log');
     typephp_add_log_source($seen, $out, 'php_error', 'php', 'PHP Error Log', $install->path . '/logs/error.log');
+    if (typephp_is_windows()) {
+        typephp_add_log_source($seen, $out, 'php_error', 'php', 'PHP Error Log', $install->path . '/php_errors.log');
+        typephp_add_log_source($seen, $out, 'php_error', 'php', 'PHP Error Log', $install->path . '/logs/php_errors.log');
+    }
 
     $masters = std::map<string, int>();
     $fpm = typephp_probe_fpm($install, $masters, false);
@@ -188,6 +192,12 @@ function typephp_scan_nginx_log_sources(
         typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/usr/local/var/log/nginx/error.log');
         typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/usr/local/var/log/nginx/access.log');
     }
+    if (typephp_is_windows()) {
+        foreach (['C:/nginx', 'C:/tools/nginx', 'D:/nginx', 'C:/Program Files/nginx'] as $base) {
+            typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', $base . '/logs/error.log');
+            typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', $base . '/logs/access.log');
+        }
+    }
 }
 
 /** Read the last N lines of a discovered log file. */
@@ -196,6 +206,11 @@ function typephp_read_log_tail(string $path, int $lines): string
     $count = $lines < 1 ? 200 : ($lines > 2000 ? 2000 : $lines);
     if ($path === '' || !is_file($path)) {
         return '';
+    }
+    if (typephp_is_windows()) {
+        $ps = 'Get-Content -LiteralPath ' . typephp_ps_quote($path)
+            . ' -Tail ' . $count . ' -ErrorAction SilentlyContinue';
+        return (string)preg_replace('/\r/', '', typephp_ps_run($ps));
     }
     return (string)shell_exec('tail -n ' . $count . ' ' . escapeshellarg($path) . ' 2>/dev/null');
 }

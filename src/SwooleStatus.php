@@ -47,7 +47,7 @@ function typephp_probe_swoole(PhpInstallation $install, bool $withDetails): Swoo
         }
     }
     if ($status->soPath === '' && $install->extensionDir !== '') {
-        $candidate = $install->extensionDir . '/swoole.so';
+        $candidate = $install->extensionDir . (typephp_is_windows() ? '/php_swoole.dll' : '/swoole.so');
         if (is_file($candidate)) {
             $status->soPath = $candidate;
         }
@@ -55,10 +55,11 @@ function typephp_probe_swoole(PhpInstallation $install, bool $withDetails): Swoo
 
     if ($withDetails && $status->enabled && $install->phpBinary !== '') {
         $bin = escapeshellarg($install->phpBinary);
+        $redir = typephp_is_windows() ? '2>NUL' : '2>/dev/null';
         $status->swooleVersion = trim((string)shell_exec(
-            $bin . ' -r ' . escapeshellarg('echo swoole_version();') . ' 2>/dev/null'
+            $bin . ' -r ' . escapeshellarg('echo swoole_version();') . ' ' . $redir
         ));
-        $ri = (string)shell_exec($bin . ' --ri swoole 2>/dev/null');
+        $ri = (string)shell_exec($bin . ' --ri swoole ' . $redir);
         foreach (explode("\n", $ri) as $line) {
             $pos = strpos($line, '=>');
             if ($pos === false) {

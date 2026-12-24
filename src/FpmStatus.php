@@ -33,6 +33,12 @@ final class FpmStatus
 
 function typephp_scan_fpm_processes(std::map<string, int> $masters): void
 {
+    if (typephp_is_windows()) {
+        foreach (typephp_win_process_map('php-fpm%') as $cmd => $pid) {
+            $masters[(string)$cmd] = $pid;
+        }
+        return;
+    }
     if (typephp_is_macos()) {
         $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
         foreach ($lines as $line) {

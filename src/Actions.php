@@ -40,20 +40,28 @@ function typephp_action_php_detail(PhpInstallation $install): array
     if (count($cached) > 0) {
         return $cached;
     }
-    $phpConfig = $install->path . '/bin/php-config';
     $configure = '';
-    if (is_file($phpConfig)) {
-        $configure = trim((string)shell_exec(
-            escapeshellarg($phpConfig) . ' --configure-options 2>/dev/null'
-        ));
+    if (!typephp_is_windows()) {
+        $phpConfig = $install->path . '/bin/php-config';
+        if (is_file($phpConfig)) {
+            $configure = trim((string)shell_exec(
+                escapeshellarg($phpConfig) . ' --configure-options 2>/dev/null'
+            ));
+        }
     }
     $sapis = std::vector<string>();
-    $candidates = [
-        $install->path . '/bin/php-fpm',
-        $install->path . '/sbin/php-fpm',
-        $install->path . '/bin/php-cgi',
-        $install->path . '/bin/phpdbg',
-    ];
+    $candidates = typephp_is_windows()
+        ? [
+            $install->path . '/php-cgi.exe',
+            $install->path . '/phpdbg.exe',
+            $install->path . '/php.exe',
+        ]
+        : [
+            $install->path . '/bin/php-fpm',
+            $install->path . '/sbin/php-fpm',
+            $install->path . '/bin/php-cgi',
+            $install->path . '/bin/phpdbg',
+        ];
     foreach ($candidates as $bin) {
         if (is_file($bin)) {
             $sapis[] = basename($bin);
@@ -175,8 +183,9 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
     if (!$found) {
         return ['ok' => false, 'error' => 'extension not found: ' . $name];
     }
+    $redir = typephp_is_windows() ? '2>NUL' : '2>/dev/null';
     $raw = trim((string)shell_exec(
-        escapeshellarg($install->phpBinary) . ' --ri ' . escapeshellarg($name) . ' 2>/dev/null'
+        escapeshellarg($install->phpBinary) . ' --ri ' . escapeshellarg($name) . ' ' . $redir
     ));
     $details = [];
     foreach (explode("\n", $raw) as $line) {
@@ -240,7 +249,11 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start): arra
                 'status' => $status->toPayload(),
             ];
         }
-        $output = trim((string)shell_exec('kill -TERM ' . $status->masterPid . ' 2>&1'));
+        $output = trim((string)shell_exec(
+            typephp_is_windows()
+                ? 'taskkill /PID ' . $status->masterPid . ' /T /F 2>&1'
+                : 'kill -TERM ' . $status->masterPid . ' 2>&1'
+        ));
     }
     $after = std::map<string, int>();
     typephp_scan_fpm_processes($after);

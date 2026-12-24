@@ -225,8 +225,8 @@
       ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status', 'swoole-cli'],
       ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs', 'log'],
       ['Docker', '容器与镜像管理', 'docker', 'podman'],
-      ['Systemd', '服务状态与启停', 'systemd', 'host'],
-      ['apt', '软件包与升级管理', 'apt', 'Download'],
+      [data.os === 'Windows' ? 'Windows 服务' : 'Systemd', '服务状态与启停', 'systemd', 'host'],
+      [data.os === 'Windows' ? 'winget / 程序' : 'apt', '软件包与升级管理', 'apt', 'Download'],
       ['数据库', '检测数据库客户端与服务', 'databases', 'mysql'],
       ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '', 'env']
     ];
@@ -677,15 +677,18 @@
     });
     var shown = items.slice(0, 200);
     var isLaunchd = data.manager === 'launchd';
+    var isWindows = data.manager === 'windows';
     var summary = '<div class="summary">' +
-      badge(data.available, isLaunchd ? 'launchd 只读' : (data.available ? 'Systemd' : 'systemctl 不可用'), data.available ? 'on' : 'info') +
+      badge(data.available, isWindows ? 'Windows 服务' : (isLaunchd ? 'launchd 只读' : (data.available ? 'Systemd' : 'systemctl 不可用')), data.available ? 'on' : 'info') +
       ' · 系统服务 ' + (counts.total || 0) + '（运行 ' + (counts.running || 0) + '，失败 ' + (counts.failed || 0) + '）' +
-      ' · 用户服务 ' + (counts.user || 0) +
+      (isWindows ? '' : ' · 用户服务 ' + (counts.user || 0)) +
       (isLaunchd
         ? ' · <span class="log-missing">macOS 使用 launchd，仅展示当前服务列表</span>'
-        : (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>')) +
+        : (isWindows
+          ? (data.can_admin ? '' : ' · <span class="log-missing">只读模式：Windows 服务启停需要管理员权限</span>')
+          : (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>'))) +
       ' ' + btn('host', 'System', ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
-      ' ' + btn('tool', 'User', ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '') +
+      (isWindows ? '' : ' ' + btn('tool', 'User', ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '')) +
       ' <input class="ini-search" data-systemd-search="1" placeholder="筛选服务…" value="' + esc(systemdFilter) + '"></div>';
     var rows = shown.map(function (it) {
       var active = it.sub === 'running' || it.active === 'active';
@@ -709,13 +712,16 @@
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     aptData = data;
     var isBrew = data.manager === 'brew';
+    var isWinget = data.manager === 'winget';
     var tabs = '<div class="summary">' +
       badge(data.available, isBrew
         ? (data.available ? 'Homebrew 可用' : 'brew 不可用')
-        : (data.available ? 'apt 可用' : 'apt 不可用'), data.available ? 'on' : 'info') +
+        : (isWinget
+          ? (data.available ? 'winget 可用' : 'winget 不可用')
+          : (data.available ? 'apt 可用' : 'apt 不可用')), data.available ? 'on' : 'info') +
       ' · 已安装 ' + (data.installed_total || 0) + '（列表 ' + (data.packages || []).length + '）' +
       ' · 可升级 ' + (data.upgradable || []).length +
-      (isBrew || data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
+      (isBrew || isWinget || data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
       ' ' + btn('module-icon', '已安装', ' data-apt-view="installed"', aptView === 'installed' ? 'active' : '') +
       ' ' + btn('Download', '可升级', ' data-apt-view="upgradable"', aptView === 'upgradable' ? 'active' : '') +
       ' ' + btn('tool', '搜索', ' data-apt-view="search"', aptView === 'search' ? 'active' : '') + '</div>';
@@ -727,8 +733,8 @@
           '<td>' + btn('Download', 'Upgrade', ' data-apt-ctrl="install" data-package="' + esc(it.name) + '"') + '</td></tr>';
       }).join('') || '<tr><td colspan="4">无可升级包（如列表为空请先更新索引）</td></tr>';
       return tabs + '<div class="summary">' +
-        btn('icon_refresh', isBrew ? 'brew update' : 'apt update', ' data-apt-ctrl="update"') + ' ' +
-        btn('Download', isBrew ? 'brew upgrade' : 'apt upgrade -y', ' data-apt-ctrl="upgrade"') + '</div>' +
+        btn('icon_refresh', isWinget ? 'winget source update' : (isBrew ? 'brew update' : 'apt update'), ' data-apt-ctrl="update"') + ' ' +
+        btn('Download', isWinget ? 'winget upgrade --all' : (isBrew ? 'brew upgrade' : 'apt upgrade -y'), ' data-apt-ctrl="upgrade"') + '</div>' +
         '<table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Action</th></tr></thead><tbody>' +
         upRows + '</tbody></table>';
     }

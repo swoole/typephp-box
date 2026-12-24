@@ -10,7 +10,7 @@
 
 function typephp_async_job_dir(): string
 {
-    $dir = (string)getenv('HOME') . '/.typephp/flyenv-jobs';
+    $dir = typephp_home_dir() . '/.typephp/flyenv-jobs';
     if (!is_dir($dir)) {
         mkdir($dir, 0755, true);
     }
@@ -48,15 +48,42 @@ function typephp_async_job_read_meta(string $file): array
  *  the worker survives WebView / GUI process exit. */
 function typephp_async_spawn(string $script): void
 {
+    if (typephp_is_windows()) {
+        $inner = (string)base64_encode(typephp_utf16le(
+            '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;' . $script
+        ));
+        $launcher = 'Start-Process -FilePath "powershell" -ArgumentList '
+            . '@("-NoProfile","-NonInteractive","-EncodedCommand",'
+            . typephp_ps_quote($inner) . ') -WindowStyle Hidden';
+        shell_exec('powershell -NoProfile -NonInteractive -EncodedCommand '
+            . (string)base64_encode(typephp_utf16le($launcher)));
+        return;
+    }
     $guard = 'my $c=shift; my $pid=fork(); '
         . 'if(!$pid){setsid(); open STDIN,"</dev/null"; open STDOUT,">/dev/null"; open STDERR,">/dev/null"; '
         . 'exec "/bin/sh","-c",$c; exit 127;} exit 0;';
     shell_exec('/usr/bin/perl -MPOSIX=setsid -e ' . escapeshellarg($guard) . ' ' . escapeshellarg($script));
 }
 
-/** Build the detached shell script for package inventory probes. */
+/** Assemble a PowerShell worker that writes two output files and a done marker. */
+function typephp_async_ps_worker(string $cmd0, string $cmd1, string $out0, string $out1, string $done): string
+{
+    return '& { ' . $cmd0 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out0) . ' -Encoding utf8; '
+        . '& { ' . $cmd1 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out1) . ' -Encoding utf8; '
+        . "'1' | Out-File -LiteralPath " . typephp_ps_quote($done) . ' -Encoding ascii';
+}
+
+/** Build the detached script for package inventory probes. */
 function typephp_async_package_script(string $out0, string $out1, string $done): array
 {
+    if (typephp_is_windows()) {
+        $bin = typephp_cmd_available('winget');
+        $cmd0 = typephp_win_installed_ps();
+        $cmd1 = $bin !== ''
+            ? '& ' . typephp_ps_quote($bin) . ' upgrade --accept-source-agreements 2>&1'
+            : '';
+        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done), 'bin' => $bin];
+    }
     $bin = '';
     if (typephp_is_macos()) {
         $bin = typephp_brew_binary();
@@ -79,9 +106,14 @@ function typephp_async_package_script(string $out0, string $out1, string $done):
     return ['script' => $script, 'bin' => $bin];
 }
 
-/** Build the detached shell script for systemd / launchd service inventory. */
+/** Build the detached script for systemd / launchd / Windows service inventory. */
 function typephp_async_service_script(string $out0, string $out1, string $done): array
 {
+    if (typephp_is_windows()) {
+        $cmd0 = 'Get-Service -ErrorAction SilentlyContinue | ForEach-Object { '
+            . '$_.Name + [char]9 + $_.DisplayName + [char]9 + $_.Status }';
+        return ['script' => typephp_async_ps_worker($cmd0, '', $out0, $out1, $done), 'bin' => 'sc.exe'];
+    }
     $bin = trim((string)shell_exec(
         typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
     ));
@@ -191,6 +223,12 @@ function typephp_async_job_status(array $payload): array
     $out1File = $dir . '/' . $id . '.out1';
     $out0 = is_file($out0File) ? (string)file_get_contents($out0File) : '';
     $out1 = is_file($out1File) ? (string)file_get_contents($out1File) : '';
+    if (strpos($out0, "\xEF\xBB\xBF") === 0) {
+        $out0 = substr($out0, 3);
+    }
+    if (strpos($out1, "\xEF\xBB\xBF") === 0) {
+        $out1 = substr($out1, 3);
+    }
     $bin = ($meta['bin'] ?? '');
 
     if ($kind === 'package_inventory') {

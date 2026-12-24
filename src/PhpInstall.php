@@ -8,6 +8,7 @@ enum PhpSource: string
     case PhpBrew = 'phpbrew';
     case TypePhp = 'typephp';
     case Brew = 'brew';
+    case Windows = 'windows';
 
     public function label(): string
     {
@@ -16,6 +17,7 @@ enum PhpSource: string
             self::PhpBrew => 'phpbrew',
             self::TypePhp => 'typephp',
             self::Brew => 'Homebrew',
+            self::Windows => 'Windows',
         };
     }
 }
@@ -64,8 +66,23 @@ final class PhpInstallation
 function typephp_scan_php_roots(): std::vector<string>
 {
     $roots = std::vector<string>();
+    if (typephp_is_windows()) {
+        $roots[] = 'D:/workspace';
+        $roots[] = 'C:/';
+        $roots[] = 'C:/tools';
+        $roots[] = 'C:/Program Files';
+        $home = str_replace('\\', '/', typephp_home_dir());
+        if ($home !== '') {
+            $roots[] = $home;
+        }
+        $phpHome = str_replace('\\', '/', (string)getenv('PHP_HOME'));
+        if ($phpHome !== '') {
+            $roots[] = dirname($phpHome);
+        }
+        return $roots;
+    }
     $roots[] = '/opt';
-    $home = (string)getenv('HOME');
+    $home = typephp_home_dir();
     if ($home !== '') {
         $roots[] = $home . '/.phpbrew/php';
         $roots[] = $home . '/.typephp';
@@ -79,6 +96,9 @@ function typephp_scan_php_roots(): std::vector<string>
 
 function typephp_php_source(string $path): PhpSource
 {
+    if (typephp_is_windows()) {
+        return PhpSource::Windows;
+    }
     if (strpos($path, '/.phpbrew/php/') !== false) {
         return PhpSource::PhpBrew;
     }
@@ -109,6 +129,62 @@ function typephp_read_define(string $file, string $name): string
 
 function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
 {
+    $install = new PhpInstallation();
+    $install->name = (string)basename($path);
+    $install->path = $path;
+    $install->source = $source;
+
+    if (typephp_is_windows()) {
+        $phpBin = $path . '/php.exe';
+        if (!is_file($phpBin)) {
+            return null;
+        }
+        $versionFile = '';
+        foreach ([
+            $path . '/SDK/include/main/php_version.h',
+            $path . '/include/php/main/php_version.h',
+            $path . '/dev/include/php/main/php_version.h',
+        ] as $candidate) {
+            if (is_file($candidate)) {
+                $versionFile = $candidate;
+                break;
+            }
+        }
+        if ($versionFile === '') {
+            return null;
+        }
+        $install->phpBinary = $phpBin;
+        $install->version = typephp_read_define($versionFile, 'PHP_VERSION');
+        $install->versionId = (int)typephp_read_define($versionFile, 'PHP_VERSION_ID');
+        $code = 'echo PHP_VERSION . chr(124) . PHP_VERSION_ID . chr(124) . PHP_ZTS . chr(124) . PHP_DEBUG;';
+        $raw = trim((string)shell_exec(
+            escapeshellarg($phpBin) . ' -r ' . escapeshellarg($code) . ' 2>NUL'
+        ));
+        $parts = explode('|', $raw);
+        if (count($parts) >= 4) {
+            $install->version = $parts[0];
+            $install->versionId = (int)$parts[1];
+            $install->zts = $parts[2] === '1';
+            $install->debug = $parts[3] === '1';
+        } else {
+            $install->zts = is_file($path . '/dev/php8ts.lib') || is_file($path . '/SDK/lib/php8ts.lib');
+        }
+        $install->embed = is_file($path . '/php8embed.lib');
+        $extDir = $path . '/ext';
+        if (is_dir($extDir)) {
+            $install->extensionDir = $extDir;
+            $dlls = glob($extDir . '/php_*.dll');
+            $install->extensionCount = is_array($dlls) ? count($dlls) : 0;
+        }
+        $ini = $path . '/php.ini';
+        if (is_file($ini)) {
+            $install->iniPath = $ini;
+        }
+        $install->asan = strpos($install->name, 'asan') !== false
+            || (strpos($install->name, '-debug') !== false && $install->debug);
+        return $install;
+    }
+
     $versionFile = $path . '/include/php/main/php_version.h';
     $configFile = $path . '/include/php/main/php_config.h';
     $phpBin = $path . '/bin/php';
@@ -116,10 +192,6 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
         return null;
     }
 
-    $install = new PhpInstallation();
-    $install->name = (string)basename($path);
-    $install->path = $path;
-    $install->source = $source;
     $install->version = typephp_read_define($versionFile, 'PHP_VERSION');
     $install->versionId = (int)typephp_read_define($versionFile, 'PHP_VERSION_ID');
     $install->phpBinary = $phpBin;
@@ -176,8 +248,60 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
 
 /** Native container of native class instances, passed by C++ reference to
  *  stay within the caller's GC root. */
+/** Enumerate Windows PHP installation directories from common roots and PATH. */
+function typephp_win_scan_php_dirs(): std::vector<string>
+{
+    $dirs = std::vector<string>();
+    $seen = std::map<string, int>();
+    foreach (typephp_scan_php_roots() as $root) {
+        foreach (['/php-*', '/php*', '/PHP*'] as $suffix) {
+            $found = glob($root . $suffix);
+            if (!is_array($found)) {
+                continue;
+            }
+            foreach ($found as $dir) {
+                $key = strtolower(str_replace('\\', '/', (string)$dir));
+                if (isset($seen[$key]) || !is_dir((string)$dir)) {
+                    continue;
+                }
+                $seen[$key] = 1;
+                $dirs[] = (string)$dir;
+            }
+        }
+    }
+    foreach (explode(';', (string)getenv('PATH')) as $entry) {
+        $dir = rtrim(str_replace('\\', '/', trim($entry)), '/');
+        if ($dir === '' || !is_file($dir . '/php.exe')) {
+            continue;
+        }
+        foreach ([$dir, dirname($dir)] as $candidate) {
+            $key = strtolower($candidate);
+            if (!isset($seen[$key]) && is_dir($candidate)) {
+                $seen[$key] = 1;
+                $dirs[] = $candidate;
+            }
+        }
+    }
+    return $dirs;
+}
+
 function typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void
 {
+    $seen = std::map<string, int>();
+    if (typephp_is_windows()) {
+        foreach (typephp_win_scan_php_dirs() as $dir) {
+            $key = strtolower(str_replace('\\', '/', $dir));
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = 1;
+            $install = typephp_probe_php($dir, PhpSource::Windows);
+            if ($install !== null) {
+                $installs[] = $install;
+            }
+        }
+        return;
+    }
     foreach (typephp_scan_php_roots() as $root) {
         $pattern = typephp_is_macos() && strpos($root, '/Cellar') !== false
             ? $root . '/php-*/*'
