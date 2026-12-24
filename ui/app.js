@@ -15,6 +15,11 @@
   var logFilter = '';
   var dockerData = null;
   var dockerView = 'containers';
+  var dockerLogsTarget = '';
+  var dockerLogsContent = '';
+  var dockerLogLines = 200;
+  var dockerLogFilter = '';
+  var dockerPruneConfirm = '';
   var systemdData = null;
   var systemdFilter = '';
   var systemdScope = 'system';
@@ -492,20 +497,49 @@
       ' <button class="mini-btn' + (dockerView === 'images' ? ' active' : '') +
       '" data-docker-view="images">镜像</button>' +
       (data.error ? '<br>' + esc(data.error) : '') + '</div>';
+    if (dockerView === 'logs') {
+      var opts = [50, 100, 200, 500, 1000].map(function (n) {
+        return '<option value="' + n + '"' + (Number(dockerLogLines) === n ? ' selected' : '') + '>' + n + ' 行</option>';
+      }).join('');
+      var rawLines = String(dockerLogsContent || '').split('\n');
+      var needle = dockerLogFilter.toLowerCase();
+      var shown = needle
+        ? rawLines.filter(function (line) { return line.toLowerCase().indexOf(needle) >= 0; })
+        : rawLines;
+      var counter = needle ? ' · 匹配 ' + shown.length + '/' + rawLines.length + ' 行' : '';
+      return tabs + '<div class="summary">容器 <strong>' + esc(dockerLogsTarget) + '</strong>' + counter +
+        ' <select class="log-lines" data-docker-log-lines="1">' + opts + '</select>' +
+        ' <button class="mini-btn" data-docker-logs-refresh="1">刷新</button>' +
+        ' <input class="log-filter" data-docker-log-filter="1" placeholder="过滤日志…" value="' + esc(dockerLogFilter) + '"></div>' +
+        '<pre class="log-output">' + esc(shown.join('\n') || '(无日志输出)') + '</pre>';
+    }
     if (dockerView === 'images') {
+      var pruneBtns = '<div class="summary">' +
+        '<button class="mini-btn' + (dockerPruneConfirm === 'dangling' ? ' active' : '') +
+        '" data-docker-prune="dangling">' +
+        (dockerPruneConfirm === 'dangling' ? '确认清理悬空镜像?' : '清理悬空镜像') + '</button> ' +
+        '<button class="mini-btn' + (dockerPruneConfirm === 'unused' ? ' active' : '') +
+        '" data-docker-prune="unused">' +
+        (dockerPruneConfirm === 'unused' ? '确认清理所有未使用镜像?' : '清理所有未使用镜像') + '</button>' +
+        ' <span class="log-missing">删除操作不可撤销，需二次确认</span></div>';
       var imgRows = images.map(function (it) {
+        var ref = it.repository !== '<none>' && it.tag !== '<none>'
+          ? it.repository + ':' + it.tag : it.id;
         return '<tr><td><strong>' + esc(it.repository) + '</strong></td>' +
           '<td>' + esc(it.tag) + '</td><td><code>' + esc(it.id) + '</code></td>' +
-          '<td>' + esc(it.size) + '</td></tr>';
-      }).join('') || '<tr><td colspan="4">无镜像</td></tr>';
-      return tabs + '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>Size</th></tr></thead><tbody>' +
+          '<td>' + esc(it.size) + '</td>' +
+          '<td class="action"><button class="mini-btn" data-docker-image-remove="' + esc(ref) + '">Remove</button></td></tr>';
+      }).join('') || '<tr><td colspan="5">无镜像</td></tr>';
+      return tabs + pruneBtns +
+        '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>Size</th><th>Action</th></tr></thead><tbody>' +
         imgRows + '</tbody></table>';
     }
     var rows = containers.map(function (it) {
-      var ctl = it.state === 'running'
+      var ctl = (it.state === 'running'
         ? '<button class="mini-btn" data-docker-ctrl="stop" data-target="' + esc(it.name) + '">Stop</button> ' +
           '<button class="mini-btn" data-docker-ctrl="restart" data-target="' + esc(it.name) + '">Restart</button>'
-        : '<button class="mini-btn" data-docker-ctrl="start" data-target="' + esc(it.name) + '">Start</button>';
+        : '<button class="mini-btn" data-docker-ctrl="start" data-target="' + esc(it.name) + '">Start</button>') +
+        ' <button class="mini-btn" data-docker-logs="' + esc(it.name) + '">Logs</button>';
       return '<tr><td><strong>' + esc(it.name) + '</strong><br><code>' + esc(it.id) + '</code></td>' +
         '<td>' + esc(it.image) + '</td>' +
         '<td>' + badge(it.state === 'running', esc(it.status), it.state === 'running' ? 'on' : 'info') + '</td>' +
@@ -744,6 +778,15 @@
       }
     } else if (e.target.matches('input[data-apt-query]')) {
       aptQuery = e.target.value;
+    } else if (e.target.matches('input[data-docker-log-filter]')) {
+      dockerLogFilter = e.target.value;
+      var dpos = e.target.selectionStart;
+      if (dockerData) panel.innerHTML = renderDocker(dockerData);
+      var dbox = panel.querySelector('input[data-docker-log-filter]');
+      if (dbox) {
+        dbox.focus();
+        dbox.setSelectionRange(dpos, dpos);
+      }
     }
   });
 
@@ -751,11 +794,27 @@
     if (e.target.matches('select[data-log-lines]')) {
       logLines = parseInt(e.target.value, 10) || 200;
       load('logs');
+    } else if (e.target.matches('select[data-docker-log-lines]')) {
+      dockerLogLines = parseInt(e.target.value, 10) || 200;
+      fetchDockerLogs(false);
     }
   });
 
   function showActionError(msg) {
     panel.innerHTML = '<div class="summary">错误: ' + esc(msg) + '</div>' + panel.innerHTML;
+  }
+
+  function fetchDockerLogs(force) {
+    var p = {target: dockerLogsTarget, lines: dockerLogLines};
+    if (force) p.refresh = true;
+    invoke('docker_logs', p).then(function (res) {
+      dockerLogsContent = res.ok ? (res.content || '(无日志输出)') :
+        ('错误: ' + (res.error || res.content || '读取日志失败'));
+      if (dockerData) panel.innerHTML = renderDocker(dockerData);
+    }, function (err) {
+      dockerLogsContent = '错误: ' + err.message;
+      if (dockerData) panel.innerHTML = renderDocker(dockerData);
+    });
   }
 
   panel.addEventListener('click', function (e) {
@@ -767,6 +826,7 @@
     var dockerTab = e.target.closest('button[data-docker-view]');
     if (dockerTab) {
       dockerView = dockerTab.getAttribute('data-docker-view');
+      dockerPruneConfirm = '';
       if (dockerData) panel.innerHTML = renderDocker(dockerData);
       return;
     }
@@ -778,6 +838,51 @@
       invoke('docker_' + dAction, {target: dTarget}).then(function (res) {
         if (res.ok) load('docker', true);
         else showActionError(res.error || res.output || 'docker 操作失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dockerLogsBtn = e.target.closest('button[data-docker-logs]');
+    if (dockerLogsBtn) {
+      dockerLogsTarget = dockerLogsBtn.getAttribute('data-docker-logs');
+      dockerLogsContent = '正在加载…';
+      dockerLogFilter = '';
+      dockerView = 'logs';
+      dockerPruneConfirm = '';
+      if (dockerData) panel.innerHTML = renderDocker(dockerData);
+      fetchDockerLogs(false);
+      return;
+    }
+    if (e.target.closest('button[data-docker-logs-refresh]')) {
+      fetchDockerLogs(true);
+      return;
+    }
+    var imgRemove = e.target.closest('button[data-docker-image-remove]');
+    if (imgRemove) {
+      var imgRef = imgRemove.getAttribute('data-docker-image-remove');
+      imgRemove.disabled = true;
+      invoke('docker_image_remove', {image: imgRef}).then(function (res) {
+        if (res.ok) load('docker', true);
+        else showActionError(res.error || res.output || '镜像删除失败');
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var pruneBtn = e.target.closest('button[data-docker-prune]');
+    if (pruneBtn) {
+      var pruneKind = pruneBtn.getAttribute('data-docker-prune');
+      if (dockerPruneConfirm !== pruneKind) {
+        dockerPruneConfirm = pruneKind;
+        if (dockerData) panel.innerHTML = renderDocker(dockerData);
+        return;
+      }
+      dockerPruneConfirm = '';
+      pruneBtn.disabled = true;
+      invoke('docker_prune_' + pruneKind, {}).then(function (res) {
+        if (res.ok) load('docker', true);
+        else showActionError(res.error || res.output || '镜像清理失败');
       }, function (err) {
         showActionError(err.message);
       });

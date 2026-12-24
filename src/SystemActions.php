@@ -7,6 +7,10 @@ enum SystemActionId: string
     case DockerStart = 'docker_start';
     case DockerStop = 'docker_stop';
     case DockerRestart = 'docker_restart';
+    case DockerLogs = 'docker_logs';
+    case DockerImageRemove = 'docker_image_remove';
+    case DockerPruneDangling = 'docker_prune_dangling';
+    case DockerPruneUnused = 'docker_prune_unused';
     case ServiceStart = 'service_start';
     case ServiceStop = 'service_stop';
     case ServiceRestart = 'service_restart';
@@ -25,6 +29,10 @@ function typephp_route_system_action(SystemActionId $id, array $payload): array
         SystemActionId::DockerStart => typephp_docker_control($payload, 'start'),
         SystemActionId::DockerStop => typephp_docker_control($payload, 'stop'),
         SystemActionId::DockerRestart => typephp_docker_control($payload, 'restart'),
+        SystemActionId::DockerLogs => typephp_docker_logs($payload),
+        SystemActionId::DockerImageRemove => typephp_docker_image_action($payload, 'remove'),
+        SystemActionId::DockerPruneDangling => typephp_docker_image_action($payload, 'prune_dangling'),
+        SystemActionId::DockerPruneUnused => typephp_docker_image_action($payload, 'prune_unused'),
         SystemActionId::ServiceStart => typephp_systemd_control($payload, 'start'),
         SystemActionId::ServiceStop => typephp_systemd_control($payload, 'stop'),
         SystemActionId::ServiceRestart => typephp_systemd_control($payload, 'restart'),
