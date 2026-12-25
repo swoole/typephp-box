@@ -73,11 +73,11 @@ enum ModuleId: string
     {
         return match ($this) {
             self::Overview, self::Logs => '系统',
-            self::PhpVersions, self::Runtimes => 'Language & Runtime',
-            self::Fpm, self::Nginx => 'Service',
+            self::PhpVersions, self::Runtimes => '语言与运行时',
+            self::Fpm, self::Nginx => '服务',
             self::Extensions, self::PhpIni => '扩展与配置',
             self::RuntimeLibs, self::Swoole => '运行时库',
-            self::Docker, self::Systemd, self::Apt, self::Databases => 'System & Packages',
+            self::Docker, self::Systemd, self::Apt, self::Databases => '系统与软件包',
         };
     }
 

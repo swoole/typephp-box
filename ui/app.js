@@ -1,5 +1,5 @@
 (function () {
-  var current = 'php_list';
+  var current = 'app_info';
   var selectedPath = document.body.getAttribute('data-install-path') || '';
   var installs = [];
   var iniData = null;
@@ -37,6 +37,12 @@
   var aptFilter = '';
   var aptQuery = '';
   var aptSearchResults = null;
+  var phpListData = null;
+  var phpListFilter = '';
+  var extensionsData = null;
+  var extensionsFilter = '';
+  var runtimesData = null;
+  var runtimesFilter = '';
   var panel = document.getElementById('panel');
   var themeToggle = document.getElementById('theme-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -111,6 +117,40 @@
       : '<span class="badge">' + text + '</span>';
   }
 
+  function showToast(message, kind) {
+    var host = document.getElementById('toast-host');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'toast-host';
+      document.body.appendChild(host);
+    }
+    var el = document.createElement('div');
+    el.className = 'toast ' + (kind || 'info');
+    el.textContent = String(message || '');
+    host.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('leaving');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 220);
+    }, 3600);
+  }
+
+  function emptyState(text, iconName) {
+    return '<div class="empty-state">' + icon(iconName || 'fileinfo') +
+      '<span>' + esc(text || '暂无数据') + '</span></div>';
+  }
+
+  function listSearchBox(value, placeholder, attr) {
+    return '<span class="list-search">' + icon('eye') +
+      '<input type="text" ' + attr + ' placeholder="' + esc(placeholder || '搜索…') +
+      '" value="' + esc(value || '') + '"></span>';
+  }
+
+  function refreshSpin(on) {
+    document.querySelectorAll('.refresh-btn img').forEach(function (el) {
+      el.classList.toggle('spinning', !!on);
+    });
+  }
+
   function invoke(cmd, payload) {
     return window.typephp.invoke(cmd, payload || {});
   }
@@ -163,6 +203,7 @@
     };
     var retryCmd = kind === 'package_inventory' ? 'apt' : 'systemd';
     var showError = function (text) {
+      refreshSpin(false);
       panel.innerHTML = renderLoadingState('后台任务未完成', text, {error: true, retryCmd: retryCmd});
     };
     panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), message, {
@@ -338,7 +379,13 @@
 
   function renderRuntimes(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var items = data.items || [];
+    runtimesData = data;
+    var needle = runtimesFilter.toLowerCase();
+    var items = (data.items || []).filter(function (it) {
+      return !needle || String(it.label).toLowerCase().indexOf(needle) >= 0 ||
+        String(it.version || '').toLowerCase().indexOf(needle) >= 0 ||
+        String(it.path || '').toLowerCase().indexOf(needle) >= 0;
+    });
     var cards = items.map(function (it) {
       var tools = (it.tools || []).map(function (t) {
         return '<div>' + esc(t.name) + ': ' + (t.installed ? esc(t.version || 'installed') : 'not installed') +
@@ -355,11 +402,14 @@
         (env ? '<div class="runtime-extra">' + env + '</div>' : '') +
         '</div>';
     }).join('');
-    return '<div class="summary">已检测到 ' + (data.total || items.length) + ' 种编程语言 / 运行时（仅展示实际安装项）</div>' +
-      '<div class="overview-grid">' + cards + '</div>';
+    return '<div class="list-toolbar"><div class="summary">已检测到 ' + (data.total || (data.items || []).length) +
+      ' 种编程语言 / 运行时（仅展示实际安装项）</div>' +
+      listSearchBox(runtimesFilter, '筛选语言或版本…', 'data-runtimes-search="1"') + '</div>' +
+      (cards ? '<div class="overview-grid">' + cards + '</div>' : emptyState('没有匹配的语言运行时', 'code'));
   }
 
   function renderPhpList(data) {
+    phpListData = data;
     installs = data.items || [];
     var found = false;
     for (var i = 0; i < installs.length; i++) {
@@ -367,31 +417,45 @@
     }
     if (!found && installs.length) selectInstall(installs[0].path);
     else updateSelector();
+    var needle = phpListFilter.toLowerCase();
     var items = installs.slice().sort(function (a, b) {
       return (b.version_id || 0) - (a.version_id || 0) || a.name.localeCompare(b.name);
+    }).filter(function (it) {
+      return !needle || String(it.version).toLowerCase().indexOf(needle) >= 0 ||
+        String(it.name).toLowerCase().indexOf(needle) >= 0 ||
+        String(it.path).toLowerCase().indexOf(needle) >= 0 ||
+        String(it.source_label || '').toLowerCase().indexOf(needle) >= 0;
     });
     var rows = items.map(function (it) {
       var traits = badge(it.zts, 'ZTS') + badge(it.debug, 'DEBUG', 'info') +
                    badge(it.asan, 'ASAN') + badge(it.embed, 'EMBED');
-      return '<tr data-path="' + esc(it.path) + '">' +
+      return '<tr class="clickable-row" data-path="' + esc(it.path) + '">' +
         '<td><strong>' + esc(it.version) + '</strong><br><span class="path">' + esc(it.name) + '</span></td>' +
         '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
         '<td>' + traits + '</td>' +
         '<td>' + esc(it.source_label) + '</td>' +
         '<td class="num">' + it.extension_count + '</td>' +
-        '<td class="action">⋮</td>' +
+        '<td class="action">' + btn('fileinfo', '详情', ' data-php-detail="' + esc(it.path) + '"') + '</td>' +
         '</tr>';
     }).join('');
-    return '<div class="summary">已发现 ' + items.length + ' 个已编译安装的 PHP · 扫描 /opt、~/.phpbrew/php、~/.typephp</div>' +
-      '<table><thead><tr>' +
-      '<th>Version</th><th>Path</th><th>Env</th><th>Alias</th><th>Extensions</th><th>Action</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>';
+    return '<div class="list-toolbar"><div class="summary">已发现 ' + installs.length +
+      ' 个已编译安装的 PHP · 扫描 /opt、~/.phpbrew/php、~/.typephp</div>' +
+      listSearchBox(phpListFilter, '筛选版本、路径或来源…', 'data-php-list-search="1"') + '</div>' +
+      (rows ? '<table><thead><tr>' +
+        '<th>Version</th><th>Path</th><th>Env</th><th>Alias</th><th>Extensions</th><th>Action</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table>'
+        : emptyState('没有匹配的 PHP 安装', 'php'));
   }
 
   function renderExtensions(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    extensionsData = data;
+    var needle = extensionsFilter.toLowerCase();
     var items = (data.items || []).slice().sort(function (a, b) {
       return a.name.localeCompare(b.name);
+    }).filter(function (it) {
+      return !needle || String(it.name).toLowerCase().indexOf(needle) >= 0 ||
+        String(it.source || '').toLowerCase().indexOf(needle) >= 0;
     });
     var rows = items.map(function (it) {
       var on = it.state === 'enabled';
@@ -405,11 +469,14 @@
           ' data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '"') + '</td>' +
         '</tr>';
     }).join('');
-    return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
-      ' · ' + items.length + ' 个扩展 · php.ini: ' + esc(data.ini_path || '-') + '</div>' +
-      '<table><thead><tr>' +
-      '<th>Extension</th><th>State</th><th>Directive</th><th>Source</th><th>Action</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>';
+    return '<div class="list-toolbar"><div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+      ' · ' + items.length + ' / ' + (data.items || []).length +
+      ' 个扩展 · php.ini: ' + esc(data.ini_path || '-') + '</div>' +
+      listSearchBox(extensionsFilter, '筛选扩展名或来源…', 'data-extensions-search="1"') + '</div>' +
+      (rows ? '<table><thead><tr>' +
+        '<th>Extension</th><th>State</th><th>Directive</th><th>Source</th><th>Action</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table>'
+        : emptyState('没有匹配的扩展', 'extend'));
   }
 
   function renderExtensionDetail(data) {
@@ -907,6 +974,7 @@
   }
 
   function render(data) {
+    refreshSpin(false);
     iniData = data;
     if (current === 'app_info') panel.innerHTML = renderOverview(data);
     else if (current === 'php_list') panel.innerHTML = renderPhpList(data);
@@ -928,6 +996,7 @@
 
   function load(cmd, force) {
     current = cmd;
+    refreshSpin(true);
     if (cmd !== 'apt' && cmd !== 'systemd') stopAsyncPoll(cmd);
     if (cmd === 'apt') {
       startAsyncInventory('apt', 'package_inventory',
@@ -956,6 +1025,7 @@
         if (cmd === 'app_info') overviewCache = data;
         render(data);
       }, function (err) {
+        refreshSpin(false);
         panel.innerHTML = renderLoadingState('加载失败', '错误: ' + err.message, {
           error: true, retryCmd: cmd
         });
@@ -1058,6 +1128,25 @@
         ebox.focus();
         ebox.setSelectionRange(epos, epos);
       }
+    } else if (e.target.matches('input[data-runtimes-search], input[data-php-list-search], input[data-extensions-search]')) {
+      var box = e.target;
+      var caret = box.selectionStart;
+      if (box.hasAttribute('data-runtimes-search')) {
+        runtimesFilter = box.value;
+        if (runtimesData) panel.innerHTML = renderRuntimes(runtimesData);
+        var rtBox = panel.querySelector('input[data-runtimes-search]');
+        if (rtBox) { rtBox.focus(); rtBox.setSelectionRange(caret, caret); }
+      } else if (box.hasAttribute('data-php-list-search')) {
+        phpListFilter = box.value;
+        if (phpListData) panel.innerHTML = renderPhpList(phpListData);
+        var plBox = panel.querySelector('input[data-php-list-search]');
+        if (plBox) { plBox.focus(); plBox.setSelectionRange(caret, caret); }
+      } else {
+        extensionsFilter = box.value;
+        if (extensionsData) panel.innerHTML = renderExtensions(extensionsData);
+        var exBox = panel.querySelector('input[data-extensions-search]');
+        if (exBox) { exBox.focus(); exBox.setSelectionRange(caret, caret); }
+      }
     } else if (e.target.matches('input[data-db-redis-pattern]')) {
       dbRedisPattern = e.target.value;
     } else if (e.target.matches('input[data-db-sqlite-path]')) {
@@ -1076,7 +1165,7 @@
   });
 
   function showActionError(msg) {
-    panel.innerHTML = '<div class="summary">错误: ' + esc(msg) + '</div>' + panel.innerHTML;
+    showToast(msg, 'error');
   }
 
   function fetchDockerLogs(force) {
@@ -1405,9 +1494,10 @@
       invoke('phpini_set', p).then(function (res) {
         iniEditing = '';
         if (res.ok) {
+          showToast('配置已保存', 'ok');
           panel.innerHTML = renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
         } else {
-          panel.textContent = '错误: ' + (res.error || 'update failed');
+          showActionError(res.error || 'update failed');
         }
       }, function (err) {
         panel.textContent = '错误: ' + err.message;
@@ -1423,11 +1513,22 @@
       p.enable = enable;
       toggle.disabled = true;
       invoke('extension_toggle', p).then(function (res) {
-        if (res.ok) panel.innerHTML = renderExtensions({install: res.install, items: res.items});
-        else panel.textContent = '错误: ' + (res.error || 'toggle failed');
+        if (res.ok) {
+          showToast('扩展状态已更新', 'ok');
+          panel.innerHTML = renderExtensions({install: res.install, items: res.items});
+        } else {
+          showActionError(res.error || 'toggle failed');
+        }
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        showActionError(err.message);
       });
+      return;
+    }
+    var phpDetail = e.target.closest('button[data-php-detail]');
+    if (phpDetail) {
+      selectInstall(phpDetail.getAttribute('data-php-detail'));
+      updateSelector();
+      select('php_detail', 'PHP Detail');
       return;
     }
     var row = e.target.closest('tr[data-path]');
@@ -1438,8 +1539,10 @@
     }
   });
 
-  document.getElementById('header-icons').addEventListener('click', function () { load(current, true); });
-  document.querySelector('.card-head .icon').addEventListener('click', function () { load(current, true); });
+  var refreshBtns = document.querySelectorAll('.refresh-btn');
+  refreshBtns.forEach(function (el) {
+    el.addEventListener('click', function () { load(current, true); });
+  });
 
   window.addEventListener('DOMContentLoaded', function () {
     select('php_list', 'PHP');
