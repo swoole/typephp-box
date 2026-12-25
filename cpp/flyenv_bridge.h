@@ -114,6 +114,8 @@ php::Int php_webview_open(php::String title, php::String html, php::Int width,
 void php_webview_emit(php::String event, php::String payload_json);
 void php_webview_on_event(php::String handler);
 void php_webview_close(php::Int force);
+void php_webview_hide();
+void php_webview_quit();
 void php_webview_dialog_open(php::String title, php::String default_dir,
                              php::String filters_json, php::Int multiple);
 void php_webview_dialog_save(php::String title, php::String default_path,

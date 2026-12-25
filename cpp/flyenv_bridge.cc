@@ -357,6 +357,18 @@ void php_webview_close(Int force) {
     }
 }
 
+void php_webview_hide() {
+    if (g_webview != NULL) {
+        webview_hide(g_webview);
+    }
+}
+
+void php_webview_quit() {
+    if (g_webview != NULL) {
+        webview_quit(g_webview);
+    }
+}
+
 void php_webview_dialog_open(String title, String default_dir,
                              String filters_json, Int multiple) {
     if (g_webview != NULL) {

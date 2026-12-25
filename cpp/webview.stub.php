@@ -5,6 +5,8 @@ function webview_open(string $title, string $html, int $width, int $height, stri
 function webview_emit(string $event, string $payload_json): void {}
 function webview_on_event(string $handler): void {}
 function webview_close(int $force): void {}
+function webview_hide(): void {}
+function webview_quit(): void {}
 function webview_dialog_open(string $title, string $default_dir, string $filters_json, int $multiple): void {}
 function webview_dialog_save(string $title, string $default_path, string $filters_json): void {}
 function webview_dialog_message(string $title, string $message, int $kind): void {}

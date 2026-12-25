@@ -52,8 +52,13 @@ function typephp_dispatch(string $request_json): string
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
         }
         if ($cmd === 'window_close') {
-            $force = isset($payload['force']) && $payload['force'] === true ? 1 : 0;
-            webview_close($force);
+            $force = isset($payload['force']) && $payload['force'] === true;
+            /* force 用于托盘「退出」，直接退出主循环；否则走 close_requested 隐藏到托盘。 */
+            if ($force) {
+                webview_quit();
+            } else {
+                webview_close(0);
+            }
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
         }
         if ($cmd === 'window_navigate') {

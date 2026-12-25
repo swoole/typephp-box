@@ -118,7 +118,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
 - `typephp://asset/ui/style.css` 能读取内嵌资源；CSP meta 出现在加载的 HTML 中；白名单外命令与非法 origin 被拒绝。
-- 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；剪贴板读写往返一致；通知在通知中心/气球提示可见。
+- 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；点击窗口关闭按钮仅隐藏窗口到托盘、程序不退出，托盘菜单「退出」才真正退出并回收后台 worker；剪贴板读写往返一致；通知在通知中心/气球提示可见。
 - 包管理/服务/Docker 后台作业完成即通过 `async_job_done` 触发刷新，无需等待 5 秒轮询；窗口关闭后本进程启动的 worker 进程与作业文件被回收。
 - 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝，凭证不落盘。
 
@@ -135,7 +135,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 启动后窗口标题、布局、SVG 图标与 `logo.png` 正常显示；`typephp://asset/ui/style.css` 经内嵌归档加载，无 404 与控制台错误，HTML 中包含 CSP meta
 - [ ] `window.typephp.invoke()` 正常往返；白名单外命令、非法 origin 与路径穿越资源请求被拒绝
 - [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
-- [ ] `close_requested` 返回 0 阻止关闭、返回 1 正常退出；窗口尺寸/位置/最大化状态在重启后恢复
+- [ ] 点击窗口关闭按钮后窗口隐藏到托盘、进程与托盘图标均保留；托盘左键恢复并聚焦窗口，托盘菜单「退出」真正退出；窗口尺寸/位置/最大化状态在重启后恢复
 - [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
 - [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）

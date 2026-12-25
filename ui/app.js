@@ -492,7 +492,9 @@
     window.typephp.notify = function (title, message) {
       return invoke('notify', {title: title, message: message});
     };
-    window.typephp.on('window_event', function () {});
+    window.typephp.on('window_event', function (ev) {
+      if (ev && ev.type === 'close_requested') saveWindowState();
+    });
     var lastWindowSave = 0;
     var saveWindowState = function () {
       var now = Date.now();
