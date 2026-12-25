@@ -4,8 +4,9 @@
  *
  *  The WebView and the AOT PHP runtime share one UI thread. Instead of blocking
  *  that thread on large command output (Homebrew/apt packages, launchd/systemd
- *  units), the browser starts a detached worker through shell_exec and polls
- *  every 5 seconds until the worker writes its done marker.
+ *  units), the browser starts a detached worker through shell_exec. Workers
+ *  record their PID and a native watcher pushes async_job_done when the done
+ *  marker appears; a 5-second poll remains as a fallback.
  */
 
 function typephp_async_job_dir(): string
@@ -27,10 +28,56 @@ function typephp_async_job_remove(string $id, string $dir): void
     if (!typephp_async_job_valid_id($id) || $dir === '') {
         return;
     }
-    foreach (['.state', '.done', '.out0', '.out1', '.out2'] as $suffix) {
+    foreach (['.state', '.done', '.pid', '.out0', '.out1', '.out2'] as $suffix) {
         $file = $dir . '/' . $id . $suffix;
         if (is_file($file)) {
             unlink($file);
+        }
+    }
+}
+
+/** Terminate a timed-out or abandoned worker using its recorded PID. */
+function typephp_async_job_kill(string $id, string $dir): void
+{
+    if (!typephp_async_job_valid_id($id) || $dir === '') {
+        return;
+    }
+    $pidFile = $dir . '/' . $id . '.pid';
+    if (!is_file($pidFile)) {
+        return;
+    }
+    $pid = (int)trim((string)file_get_contents($pidFile));
+    if ($pid < 2 || $pid > 4194304) {
+        return;
+    }
+    if (typephp_is_windows()) {
+        @shell_exec('taskkill /T /F /PID ' . $pid . ' 2>&1');
+    } else {
+        @shell_exec('kill -TERM ' . $pid . ' 2>/dev/null');
+    }
+}
+
+/** Kill active workers owned by the exiting GUI process and clean their files. */
+function typephp_async_cleanup_all(): void
+{
+    $dir = typephp_home_dir() . '/.typephp/flyenv-jobs';
+    if (!is_dir($dir)) {
+        return;
+    }
+    $owner = getmypid();
+    $states = glob($dir . '/*.state');
+    if (!is_array($states)) {
+        return;
+    }
+    foreach ($states as $stateFile) {
+        $id = str_replace('.state', '', basename((string)$stateFile));
+        if (!typephp_async_job_valid_id($id) || is_file($dir . '/' . $id . '.done')) {
+            continue;
+        }
+        $meta = typephp_async_job_read_meta($stateFile);
+        if (isset($meta['owner']) && (int)$meta['owner'] === $owner) {
+            typephp_async_job_kill($id, $dir);
+            typephp_async_job_remove($id, $dir);
         }
     }
 }
@@ -68,9 +115,12 @@ function typephp_async_spawn(string $script): void
 /** Assemble a PowerShell worker that writes up to three output files and a done marker. */
 function typephp_async_ps_worker(string $cmd0, string $cmd1, string $out0,
                                  string $out1, string $done, string $cmd2 = '',
-                                 string $out2 = ''): string
+                                 string $out2 = '', string $pidFile = ''): string
 {
-    $script = '& { ' . $cmd0 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out0) . ' -Encoding utf8; '
+    $script = $pidFile !== ''
+        ? '$PID | Out-File -LiteralPath ' . typephp_ps_quote($pidFile) . ' -Encoding ascii; '
+        : '';
+    $script .= '& { ' . $cmd0 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out0) . ' -Encoding utf8; '
         . '& { ' . $cmd1 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out1) . ' -Encoding utf8; ';
     if ($cmd2 !== '' && $out2 !== '') {
         $script .= '& { ' . $cmd2 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out2) . ' -Encoding utf8; ';
@@ -79,7 +129,8 @@ function typephp_async_ps_worker(string $cmd0, string $cmd1, string $out0,
 }
 
 /** Build the detached script for package inventory probes. */
-function typephp_async_package_script(string $out0, string $out1, string $done): array
+function typephp_async_package_script(string $out0, string $out1, string $done,
+                                      string $pidFile): array
 {
     if (typephp_is_windows()) {
         $bin = typephp_cmd_available('winget');
@@ -87,7 +138,8 @@ function typephp_async_package_script(string $out0, string $out1, string $done):
         $cmd1 = $bin !== ''
             ? '& ' . typephp_ps_quote($bin) . ' upgrade --accept-source-agreements 2>&1'
             : '';
-        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done), 'bin' => $bin];
+        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done,
+            '', '', $pidFile), 'bin' => $bin];
     }
     $bin = '';
     if (typephp_is_macos()) {
@@ -105,19 +157,22 @@ function typephp_async_package_script(string $out0, string $out1, string $done):
         $cmd0 = $dpkg !== '' ? typephp_timeout_cmd('30s', escapeshellarg($dpkg) . ' -l 2>/dev/null') : 'true';
         $cmd1 = $apt !== '' ? typephp_timeout_cmd('30s', 'apt list --upgradable 2>&1') : 'true';
     }
-    $script = $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+    $script = 'echo $$ > ' . escapeshellarg($pidFile) . '; '
+        . $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
         . $cmd1 . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
         . 'echo 1 > ' . escapeshellarg($done);
     return ['script' => $script, 'bin' => $bin];
 }
 
 /** Build the detached script for systemd / launchd / Windows service inventory. */
-function typephp_async_service_script(string $out0, string $out1, string $done): array
+function typephp_async_service_script(string $out0, string $out1, string $done,
+                                      string $pidFile): array
 {
     if (typephp_is_windows()) {
         $cmd0 = 'Get-Service -ErrorAction SilentlyContinue | ForEach-Object { '
             . '$_.Name + [char]9 + $_.DisplayName + [char]9 + $_.Status }';
-        return ['script' => typephp_async_ps_worker($cmd0, '', $out0, $out1, $done), 'bin' => 'sc.exe'];
+        return ['script' => typephp_async_ps_worker($cmd0, '', $out0, $out1, $done,
+            '', '', $pidFile), 'bin' => 'sc.exe'];
     }
     $bin = trim((string)shell_exec(
         typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
@@ -132,7 +187,8 @@ function typephp_async_service_script(string $out0, string $out1, string $done):
         $cmd0 = typephp_timeout_cmd('15s', escapeshellarg($bin) . ' list-units --type=service --all --no-pager --no-legend 2>&1');
         $cmd1 = typephp_timeout_cmd('15s', escapeshellarg($bin) . ' --user list-units --type=service --all --no-pager --no-legend 2>&1');
     }
-    $script = $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+    $script = 'echo $$ > ' . escapeshellarg($pidFile) . '; '
+        . $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
         . $cmd1 . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
         . 'echo 1 > ' . escapeshellarg($done);
     return ['script' => $script, 'bin' => $bin];
@@ -140,7 +196,8 @@ function typephp_async_service_script(string $out0, string $out1, string $done):
 
 /** Build the detached script for Docker version / ps / images inventory. */
 function typephp_async_docker_script(string $out0, string $out1,
-                                     string $out2, string $done): array
+                                     string $out2, string $done,
+                                     string $pidFile): array
 {
     $bin = typephp_cmd_available('docker');
     $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
@@ -148,9 +205,11 @@ function typephp_async_docker_script(string $out0, string $out1,
     if ($bin === '') {
         $empty = 'true';
         if (typephp_is_windows()) {
-            return ['script' => typephp_async_ps_worker('', '', $out0, $out1, $done, '', $out2), 'bin' => ''];
+            return ['script' => typephp_async_ps_worker('', '', $out0, $out1, $done,
+                '', $out2, $pidFile), 'bin' => ''];
         }
-        return ['script' => $empty . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+        return ['script' => 'echo $$ > ' . escapeshellarg($pidFile) . '; '
+            . $empty . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
             . $empty . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
             . $empty . ' > ' . escapeshellarg($out2) . ' 2>/dev/null; '
             . 'echo 1 > ' . escapeshellarg($done), 'bin' => ''];
@@ -160,9 +219,11 @@ function typephp_async_docker_script(string $out0, string $out1,
     $cmd1 = typephp_timeout_cmd('10s', $q . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1');
     $cmd2 = typephp_timeout_cmd('10s', $q . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1');
     if (typephp_is_windows()) {
-        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done, $cmd2, $out2), 'bin' => $bin];
+        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done,
+            $cmd2, $out2, $pidFile), 'bin' => $bin];
     }
-    return ['script' => $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+    return ['script' => 'echo $$ > ' . escapeshellarg($pidFile) . '; '
+        . $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
         . $cmd1 . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
         . $cmd2 . ' > ' . escapeshellarg($out2) . ' 2>/dev/null; '
         . 'echo 1 > ' . escapeshellarg($done), 'bin' => $bin];
@@ -214,6 +275,7 @@ function typephp_async_job_start(array $payload): array
             if (time() - $started <= 180) {
                 return ['state' => 'running', 'job_id' => $existingId, 'kind' => $kind, 'reused' => true];
             }
+            typephp_async_job_kill($existingId, $dir);
             typephp_async_job_remove($existingId, $dir);
         }
     }
@@ -223,14 +285,15 @@ function typephp_async_job_start(array $payload): array
     $out1 = $dir . '/' . $id . '.out1';
     $out2 = $dir . '/' . $id . '.out2';
     $done = $dir . '/' . $id . '.done';
+    $pidFile = $dir . '/' . $id . '.pid';
     if ($kind === 'package_inventory') {
-        $built = typephp_async_package_script($out0, $out1, $done);
+        $built = typephp_async_package_script($out0, $out1, $done, $pidFile);
     } else if ($kind === 'service_inventory') {
-        $built = typephp_async_service_script($out0, $out1, $done);
+        $built = typephp_async_service_script($out0, $out1, $done, $pidFile);
     } else {
-        $built = typephp_async_docker_script($out0, $out1, $out2, $done);
+        $built = typephp_async_docker_script($out0, $out1, $out2, $done, $pidFile);
     }
-    $meta = ['kind' => $kind, 'started' => time(), 'bin' => $built['bin']];
+    $meta = ['kind' => $kind, 'started' => time(), 'owner' => getmypid(), 'bin' => $built['bin']];
 
     file_put_contents($dir . '/' . $id . '.state', (string)json_encode($meta), LOCK_EX);
     typephp_async_spawn($built['script']);
@@ -257,6 +320,7 @@ function typephp_async_job_status(array $payload): array
     $started = isset($meta['started']) ? (int)$meta['started'] : time();
     if (!is_file($doneFile)) {
         if (time() - $started > 180) {
+            typephp_async_job_kill($id, $dir);
             typephp_async_job_remove($id, $dir);
             return ['state' => 'failed', 'error' => 'background job timed out'];
         }

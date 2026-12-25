@@ -40,7 +40,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 | 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | `typephp://asset/` + CSP + 受白名单约束的导航 |
 | 安全模型 | capabilities + allowlist + scope + origin 校验 | 命令白名单 + origin 校验 + 资源 scope + 各命令防注入 |
 | 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知（打印/拖拽/深度链接/单实例未做） |
-| 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | 无；三端手动构建拷贝 exe，后台子进程未跟踪回收 |
+| 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | 无；三端手动构建拷贝 exe，后台作业已记录 PID 并在窗口退出/超时时回收 |
 
 ## 3. 第一期最小补齐集（4 项）
 
@@ -109,14 +109,17 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 异步作业事件推送：`cpp/flyenv_bridge.cc` 的监听线程扫描 `flyenv-jobs/*.done` 并调用 `webview_emit("async_job_done")`；桥接层缓冲早期事件，前端收到后立刻拉取 `async_job_status`，保留 5 秒轮询兜底。`package_inventory`、`service_inventory`、`docker_inventory` 三类慢读取走同一协议。
 - 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过环境变量传递且仅存于前端内存，不落盘、不缓存。
 - 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键、单实例锁与深度链接仍按 §5 保持本期不做。
+- 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=39 failed=0 asset=ok`。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=44 failed=0 asset=ok`。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
 - `typephp://asset/ui/style.css` 能读取内嵌资源；CSP meta 出现在加载的 HTML 中；白名单外命令与非法 origin 被拒绝。
 - 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；剪贴板读写往返一致；通知在通知中心/气球提示可见。
+- 包管理/服务/Docker 后台作业完成即通过 `async_job_done` 触发刷新，无需等待 5 秒轮询；窗口关闭后本进程启动的 worker 进程与作业文件被回收。
+- 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝，凭证不落盘。
 
 其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中人工确认。

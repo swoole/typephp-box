@@ -333,6 +333,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
         g_job_watcher = std::thread(typephp_job_watcher_loop, w, jobDir);
     }
     webview_run(w);
+    call(getFunction(String("typephp_async_cleanup_all")), {});
     g_job_watcher_stop.store(true);
     if (g_job_watcher.joinable()) {
         g_job_watcher.join();
