@@ -131,6 +131,8 @@ void php_webview_tray_hide();
 php::String php_webview_clipboard_read();
 void php_webview_clipboard_write(php::String text);
 void php_webview_notify(php::String title, php::String message);
+void php_webview_set_initial_geometry(php::Int x, php::Int y, php::Int width,
+                                      php::Int height, php::Int maximized);
 #endif
 
 #endif /* TYPEPHP_FLYENV_BRIDGE_H */

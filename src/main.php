@@ -70,8 +70,26 @@ function main(): void
         '<script>window.typephpIcons=' . (string)json_encode($iconMap) . ';</script>',
         $html
     );
+    $windowFile = typephp_home_dir() . '/.typephp/flyenv-window';
+    $width = 1180;
+    $height = 760;
+    if (is_file($windowFile)) {
+        $saved = json_decode((string)file_get_contents($windowFile), true);
+        if (is_array($saved)) {
+            $x = isset($saved['x']) ? (int)$saved['x'] : -32000;
+            $y = isset($saved['y']) ? (int)$saved['y'] : -32000;
+            $sw = isset($saved['width']) ? (int)$saved['width'] : $width;
+            $sh = isset($saved['height']) ? (int)$saved['height'] : $height;
+            if ($sw >= 640 && $sw <= 3840 && $sh >= 400 && $sh <= 2160) {
+                $width = $sw;
+                $height = $sh;
+                $maximized = isset($saved['maximized']) && $saved['maximized'] === true ? 1 : 0;
+                webview_set_initial_geometry($x, $y, $width, $height, $maximized);
+            }
+        }
+    }
     // Static cache warmup runs in a detached child started by the UI; doing it
     // here would block the WebView window from appearing for several seconds.
     webview_set_csp(typephp_default_csp());
-    webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
+    webview_open('TypePHP FlyEnv', $html, $width, $height, 'typephp_dispatch');
 }

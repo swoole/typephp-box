@@ -432,6 +432,7 @@ function typephp_ipc_selftest(): string
         '{"id":40,"cmd":"async_job_start","payload":{"kind":"docker_inventory","refresh":true}}',
         '{"id":41,"cmd":"db_sql_query","payload":{"engine":"evil","sql":"SELECT 1"}}',
         '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
+        '{"id":43,"cmd":"window_state_save","payload":{"width":10,"height":10}}',
     ];
     $ok = 0;
     $failed = 0;

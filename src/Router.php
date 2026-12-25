@@ -117,6 +117,32 @@ function typephp_dispatch(string $request_json): string
             return typephp_ipc_json(['id' => $id, 'ok' => true,
                 'result' => typephp_cmd_db_sql($payload, $cmd)]);
         }
+        if ($cmd === 'window_state_save') {
+            $x = isset($payload['x']) ? (int)$payload['x'] : -32000;
+            $y = isset($payload['y']) ? (int)$payload['y'] : -32000;
+            $w = isset($payload['width']) ? (int)$payload['width'] : 0;
+            $h = isset($payload['height']) ? (int)$payload['height'] : 0;
+            if ($w < 640 || $w > 3840 || $h < 400 || $h > 2160) {
+                return typephp_ipc_json(['id' => $id, 'ok' => false,
+                    'error' => 'invalid window size']);
+            }
+            if ($x !== -32000 && ($x < -4000 || $x > 8000)) {
+                $x = -32000;
+            }
+            if ($y !== -32000 && ($y < -4000 || $y > 8000)) {
+                $y = -32000;
+            }
+            $state = [
+                'x' => $x,
+                'y' => $y,
+                'width' => $w,
+                'height' => $h,
+                'maximized' => isset($payload['maximized']) && $payload['maximized'] === true,
+            ];
+            $file = typephp_home_dir() . '/.typephp/flyenv-window';
+            file_put_contents($file, (string)json_encode($state), LOCK_EX);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['saved' => true]]);
+        }
         if ($cmd === 'theme_set') {
             $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
             $dir = typephp_home_dir() . '/.typephp';

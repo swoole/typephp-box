@@ -493,6 +493,25 @@
       return invoke('notify', {title: title, message: message});
     };
     window.typephp.on('window_event', function () {});
+    var lastWindowSave = 0;
+    var saveWindowState = function () {
+      var now = Date.now();
+      if (now - lastWindowSave < 1500) return;
+      lastWindowSave = now;
+      var w = window.outerWidth || window.innerWidth;
+      var h = window.outerHeight || window.innerHeight;
+      if (w < 640 || h < 400) return;
+      invoke('window_state_save', {
+        x: typeof window.screenX === 'number' ? window.screenX : -32000,
+        y: typeof window.screenY === 'number' ? window.screenY : -32000,
+        width: w,
+        height: h,
+        maximized: typeof screen !== 'undefined'
+          && w >= screen.availWidth - 2 && h >= screen.availHeight - 2
+      }).catch(function () {});
+    };
+    window.addEventListener('resize', saveWindowState);
+    window.addEventListener('beforeunload', saveWindowState);
     window.typephp.on('tray_event', function (ev) {
       if (!ev || !ev.event) return;
       if (ev.event === 'click' || ev.event === 'double_click') {

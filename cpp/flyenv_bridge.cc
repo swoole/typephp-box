@@ -20,6 +20,17 @@ static std::string g_event_handler;
 static std::atomic<bool> g_job_watcher_stop{false};
 static std::thread g_job_watcher;
 
+struct InitialGeometry {
+    bool active = false;
+    bool hasPosition = false;
+    bool maximized = false;
+    int x = 0;
+    int y = 0;
+    int width = 1180;
+    int height = 760;
+};
+static InitialGeometry g_initial_geometry;
+
 static void typephp_dispatch_message(const char *request_json, void *userdata) {
     static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
     webview_t *w = static_cast<webview_t *>(userdata);
@@ -240,7 +251,17 @@ Int php_webview_open(String title, String html, Int width, Int height,
     }
     g_webview = w;
     webview_set_title(w, title.data());
-    webview_set_size(w, static_cast<int>(width), static_cast<int>(height), 1);
+    if (g_initial_geometry.active) {
+        webview_set_size(w, g_initial_geometry.width, g_initial_geometry.height, 1);
+        if (g_initial_geometry.hasPosition) {
+            webview_set_position(w, g_initial_geometry.x, g_initial_geometry.y);
+        }
+        if (g_initial_geometry.maximized) {
+            webview_maximize(w);
+        }
+    } else {
+        webview_set_size(w, static_cast<int>(width), static_cast<int>(height), 1);
+    }
     webview_set_asset_provider(w, typephp_asset_provider, NULL);
     webview_on_event(w, typephp_on_window_event, NULL);
     webview_on_tray_event(w, typephp_on_tray_event, NULL);
@@ -436,4 +457,15 @@ void php_webview_notify(String title, String message) {
     if (g_webview != NULL) {
         webview_notify(g_webview, title.data(), message.data());
     }
+}
+
+void php_webview_set_initial_geometry(Int x, Int y, Int width, Int height,
+                                      Int maximized) {
+    g_initial_geometry.active = true;
+    g_initial_geometry.hasPosition = x != -32000 && y != -32000;
+    g_initial_geometry.maximized = maximized != 0;
+    g_initial_geometry.x = static_cast<int>(x);
+    g_initial_geometry.y = static_cast<int>(y);
+    g_initial_geometry.width = static_cast<int>(width);
+    g_initial_geometry.height = static_cast<int>(height);
 }

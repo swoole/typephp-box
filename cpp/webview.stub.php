@@ -20,3 +20,4 @@ function webview_tray_hide(): void {}
 function webview_clipboard_read(): string {}
 function webview_clipboard_write(string $text): void {}
 function webview_notify(string $title, string $message): void {}
+function webview_set_initial_geometry(int $x, int $y, int $width, int $height, int $maximized): void {}
