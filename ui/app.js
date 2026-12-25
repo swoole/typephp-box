@@ -206,6 +206,7 @@
     var mem = sys.memory || {};
     var up = sys.uptime || {};
     var net = sys.network || {};
+    var isWindows = data.os === 'Windows';
     var langs = (data.languages || {}).items || [];
     var langText = langs.map(function (it) {
       return (it.installed ? '✓ ' : '× ') + it.label + (it.version ? ' ' + it.version : '');
@@ -215,8 +216,10 @@
       ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', '', 'process'],
       ['内存', esc(mem.used_human || '-') + ' / ' + esc(mem.total_human || '-') +
         (mem.used_percent ? ' (' + mem.used_percent + '%)' : ''), '', 'module-icon'],
-      ['Uptime / Load', esc(up.human || '-') + '<br>' +
-        esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), '', 'expand'],
+      isWindows
+        ? ['Uptime', esc(up.human || '-'), '', 'expand']
+        : ['Uptime / Load', esc(up.human || '-') + '<br>' +
+          esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), '', 'expand'],
       ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list', 'php'],
       ['语言运行时', langText || '-', 'runtimes', 'code'],
       ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status', 'php-icon'],
@@ -244,9 +247,11 @@
       ['Memory', (mem.used_human || '-') + ' used / ' + (mem.total_human || '-') + ' total (' +
         (mem.used_percent || 0) + '%), available ' + (mem.available_human || '-')],
       ['Swap', mem.swap_total_human || '-'],
-      ['Uptime', up.human],
-      ['Load (1m / 5m / 15m)', [up.load_1m, up.load_5m, up.load_15m].join(' / ')]
+      ['Uptime', up.human]
     ];
+    if (!isWindows) {
+      sysFields.push(['Load (1m / 5m / 15m)', [up.load_1m, up.load_5m, up.load_15m].join(' / ')]);
+    }
     var sysRows = sysFields.map(function (f) {
       return '<tr><th>' + esc(f[0]) + '</th><td>' + esc(String(f[1] === undefined || f[1] === null || f[1] === '' ? '-' : f[1])) + '</td></tr>';
     }).join('');

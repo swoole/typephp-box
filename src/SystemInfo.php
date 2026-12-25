@@ -100,8 +100,9 @@ function typephp_system_cpu(): array
     if (typephp_is_windows()) {
         $raw = typephp_ps_first_line(
             '$c=@(Get-CimInstance Win32_Processor); '
-            . '[Environment]::ProcessorCount + "|" + $c[0].Name + "|" + '
-            . '(($c | Measure-Object -Property NumberOfCores -Sum).Sum) + "|" + $c.Count'
+            . '@([string][Environment]::ProcessorCount, [string]$c[0].Name, '
+            . '[string](($c | Measure-Object -Property NumberOfCores -Sum).Sum), '
+            . '[string]$c.Count) -join "|"'
         );
         $parts = explode('|', $raw);
         $logical = count($parts) >= 1 ? (int)$parts[0] : 0;
@@ -173,8 +174,8 @@ function typephp_system_memory(): array
     if (typephp_is_windows()) {
         $raw = typephp_ps_first_line(
             '$os=Get-CimInstance Win32_OperatingSystem; '
-            . '[math]::Round([double]$os.TotalVisibleMemorySize*1024) + "|" + '
-            . '[math]::Round([double]$os.FreePhysicalMemory*1024)'
+            . '@([string][math]::Round([double]$os.TotalVisibleMemorySize*1024), '
+            . '[string][math]::Round([double]$os.FreePhysicalMemory*1024)) -join "|"'
         );
         $parts = explode('|', $raw);
         if (count($parts) >= 2) {
