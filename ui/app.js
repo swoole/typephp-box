@@ -7,8 +7,7 @@
     'group0': ['系统', 'System'],
     'group1': ['语言与运行时', 'Languages & Runtimes'],
     'group2': ['服务', 'Services'],
-    'group3': ['运行时库', 'Runtime Libraries'],
-    'group4': ['系统与软件包', 'System & Packages'],
+    'group3': ['系统与软件包', 'System & Packages'],
     'nav.app_info': ['概览', 'Overview'],
     'nav.logs': ['日志', 'Logs'],
     'nav.php_list': ['PHP 版本', 'PHP Versions'],
@@ -17,8 +16,6 @@
     'nav.nginx_status': ['Nginx', 'Nginx'],
     'nav.extension_list': ['PHP 扩展', 'PHP Extensions'],
     'nav.phpini_get': ['php.ini', 'php.ini'],
-    'nav.runtime_libs': ['libphp / libphpx', 'libphp / libphpx'],
-    'nav.swoole_status': ['Swoole', 'Swoole'],
     'nav.docker': ['Docker', 'Docker'],
     'nav.systemd': ['Systemd Service', 'Systemd Service'],
     'nav.launchd': ['launchd 服务', 'launchd Services'],
@@ -72,7 +69,6 @@
     'common.installed': ['Installed', 'Installed'],
     'common.candidate': ['Candidate', 'Candidate'],
     'common.size': ['Size', 'Size'],
-    'common.library': ['Library', 'Library'],
     'common.binary': ['Binary', 'Binary'],
     'common.status': ['Status', 'Status'],
     'common.container': ['Container', 'Container'],
@@ -121,7 +117,6 @@
     'overview.memory': ['内存', 'Memory'],
     'overview.php_installed': ['{n} 个已安装', '{n} installed'],
     'overview.php_with_fpm': ['{n} 个安装带 FPM', '{n} with FPM'],
-    'overview.swoole_enabled': ['{n} 个安装已启用', '{n} enabled'],
     'overview.log_sources': ['{n} 个日志来源', '{n} log sources'],
     'overview.docker_desc': ['容器与镜像管理', 'Containers and images'],
     'overview.service_desc': ['服务状态与启停', 'Service status and control'],
@@ -143,11 +138,6 @@
     'ext.raw': ['(no output)', '(no output)'],
     'ini.summary': [' · {n} 项配置 · php.ini: ', ' · {n} directives · php.ini: '],
     'ini.filter': ['筛选配置项…', 'Filter directives…'],
-    'lib.summary': ['发现 {n} 个运行时库 · PHP {v}', 'Found {n} runtime libraries · PHP {v}'],
-    'swoole.current': [' · 当前进程: ', ' · Current process: '],
-    'swoole.loaded': ['已加载', 'loaded'],
-    'swoole.unloaded': ['未加载', 'not loaded'],
-    'swoole.installs': ['各安装的 Swoole 扩展', 'Swoole extensions per installation'],
     'fpm.view_logs': ['查看 FPM 日志', 'View FPM logs'],
     'fpm.no_binary': ['no php-fpm binary', 'no php-fpm binary'],
     'fpm.cfg': ['PHP-FPM 配置（{n} 项 · 修改后需 reload php-fpm 生效）', 'PHP-FPM configuration ({n} directives · reload php-fpm to apply)'],
@@ -303,7 +293,7 @@
   var PHP_DETAIL_CMDS = ['php_detail', 'extension_list', 'phpini_get'];
   // Pages whose IPC payload actually consumes the selected PHP installation.
   var PHP_SCOPE_CMDS = ['php_list', 'php_detail', 'extension_list', 'phpini_get',
-    'fpm_status', 'swoole_status', 'logs'];
+    'fpm_status', 'logs'];
   var themeToggle = document.getElementById('theme-toggle');
   var langToggle = document.getElementById('lang-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -750,7 +740,6 @@
       ['PHP-FPM', t('overview.php_with_fpm', {n: data.fpm_installs || 0}), 'fpm_status', 'php-icon'],
       ['Nginx', (nginx.running ? t('common.running') + ' · PID ' + nginx.master_pid : t('common.stopped')) +
         (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status', 'nginx'],
-      ['Swoole', t('overview.swoole_enabled', {n: data.swoole_enabled || 0}), 'swoole_status', 'swoole-cli'],
       [t('nav.logs'), t('overview.log_sources', {n: data.log_sources || 0}), 'logs', 'log'],
       ['Docker', t('overview.docker_desc'), 'docker', 'podman'],
       [data.os === 'Windows' ? t('nav.windows_services') : 'Systemd', t('overview.service_desc'), 'systemd', 'host'],
@@ -977,56 +966,6 @@
       '<table><thead><tr>' +
       '<th>' + t('common.directive') + '</th><th>' + t('common.value') + '</th><th>' + t('common.state') + '</th><th>' + t('common.source') + '</th><th>' + t('common.action') + '</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
-  }
-
-  function renderRuntimeLibs(data) {
-    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var items = (data.items || []).slice().sort(function (a, b) {
-      return a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name) || a.path.localeCompare(b.path);
-    });
-    var rows = items.map(function (it) {
-      var badges = badge(it.kind === 'phpx', 'libphpx', 'info') +
-                   badge(it.kind === 'php', 'libphp') +
-                   badge(it.current, 'current', 'on');
-      return '<tr>' +
-        '<td><strong>' + esc(it.name) + '</strong><br>' + badges + '</td>' +
-        '<td>' + esc(it.version || '-') + '</td>' +
-        '<td class="num">' + Math.round(it.size / 1024) + ' KB</td>' +
-        '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
-        '<td>' + esc(it.source) + '</td>' +
-        '</tr>';
-    }).join('');
-    return '<div class="summary">' + t('lib.summary', {n: items.length, v: esc(data.php_version || '')}) +
-      ' · PHPX_HOME: ' + esc(data.phpx_home || '-') +
-      ' · LD_LIBRARY_PATH: ' + esc(data.ld_library_path || '-') + '</div>' +
-      '<table><thead><tr>' +
-      '<th>' + t('common.library') + '</th><th>' + t('common.version') + '</th><th>' + t('common.size') + '</th><th>' + t('common.path') + '</th><th>' + t('common.source') + '</th>' +
-      '</tr></thead><tbody>' + rows + '</tbody></table>';
-  }
-
-  function renderSwoole(data) {
-    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
-      ' · Swoole ' + esc(data.swoole_version || (data.enabled ? 'unknown' : 'not enabled')) +
-      ' · ' + badge(data.enabled, data.enabled ? t('common.enabled') : t('common.disabled'), data.enabled ? 'on' : 'info') +
-      t('swoole.current') + (data.current_loaded ? t('swoole.loaded') : t('swoole.unloaded')) +
-      ' · ' + esc(data.so_path || '-') + '</div>';
-    var detailRows = Object.keys(data.details || {}).map(function (k) {
-      return '<tr><th>' + esc(k) + '</th><td>' + esc(data.details[k]) + '</td></tr>';
-    }).join('');
-    var installRows = (data.installs || []).map(function (it) {
-      return '<tr>' +
-        '<td><strong>' + esc(it.name) + '</strong></td>' +
-        '<td>' + esc(it.version) + '</td>' +
-        '<td>' + badge(it.enabled, it.enabled ? t('common.enabled') : t('common.disabled'), it.enabled ? 'on' : 'info') + '</td>' +
-        '<td class="path" title="' + esc(it.so_path || '') + '">' + esc(it.so_path || '-') + '</td>' +
-        '</tr>';
-    }).join('');
-    return summary +
-      (detailRows ? '<table class="detail">' + detailRows + '</table>' : '') +
-      '<div class="summary">' + t('swoole.installs') + '</div>' +
-      '<table><thead><tr><th>Install</th><th>PHP</th><th>' + t('common.state') + '</th><th>swoole.so</th></tr></thead><tbody>' +
-      installRows + '</tbody></table>';
   }
 
   function renderFpm(data) {
@@ -1467,7 +1406,7 @@
   }
 
   function cmdPayload(cmd) {
-    var p = ['php_list', 'app_info', 'runtime_libs', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
+    var p = ['php_list', 'app_info', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
     if (cmd === 'logs') {
       if (logSource) p.source = logSource;
       if (logCategory) p.category = logCategory;
@@ -1486,8 +1425,6 @@
     else if (current === 'php_detail') panel.innerHTML = renderDetail(data);
     else if (current === 'nginx_status') panel.innerHTML = renderNginx(data);
     else if (current === 'phpini_get') panel.innerHTML = renderPhpIni(data);
-    else if (current === 'runtime_libs') panel.innerHTML = renderRuntimeLibs(data);
-    else if (current === 'swoole_status') panel.innerHTML = renderSwoole(data);
     else if (current === 'fpm_status') panel.innerHTML = renderFpm(data);
     else if (current === 'logs') panel.innerHTML = renderLogs(data);
     else if (current === 'docker') panel.innerHTML = renderDocker(data);

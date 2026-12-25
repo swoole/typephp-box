@@ -10,8 +10,6 @@ enum ModuleId: string
     case Runtimes = 'runtimes';
     case Fpm = 'fpm_status';
     case Nginx = 'nginx_status';
-    case RuntimeLibs = 'runtime_libs';
-    case Swoole = 'swoole_status';
     case Docker = 'docker';
     case Systemd = 'systemd';
     case Apt = 'apt';
@@ -57,8 +55,6 @@ enum ModuleId: string
             self::Runtimes => '语言运行时',
             self::Fpm => 'PHP-FPM',
             self::Nginx => 'Nginx',
-            self::RuntimeLibs => 'libphp / libphpx',
-            self::Swoole => 'Swoole',
             self::Docker => 'Docker',
             self::Systemd => 'Systemd Service',
             self::Apt => 'apt 包管理',
@@ -71,8 +67,6 @@ enum ModuleId: string
         return $this === self::Overview
             || $this === self::PhpVersions
             || $this === self::Runtimes
-            || $this === self::RuntimeLibs
-            || $this === self::Swoole
             || $this === self::Fpm
             || $this === self::Nginx
             || $this === self::Logs
@@ -88,7 +82,6 @@ enum ModuleId: string
             self::Overview, self::Logs => '系统',
             self::PhpVersions, self::Runtimes => '语言与运行时',
             self::Fpm, self::Nginx => '服务',
-            self::RuntimeLibs, self::Swoole => '运行时库',
             self::Docker, self::Systemd, self::Apt, self::Databases => '系统与软件包',
         };
     }
@@ -102,8 +95,6 @@ enum ModuleId: string
             self::Runtimes => 'code',
             self::Fpm => 'php-icon',
             self::Nginx => 'nginx',
-            self::RuntimeLibs => 'link',
-            self::Swoole => 'swoole-cli',
             self::Docker => 'podman',
             self::Systemd => 'host',
             self::Apt => 'Download',
@@ -148,7 +139,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 12> $order;
+    public std::array<ModuleId, 10> $order;
     public std::vector<string> $labels;
 
     public function __construct()

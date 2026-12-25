@@ -292,8 +292,6 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(){return window.typephp.invoke('phpini_get',{});})"
             ".then(function(){return window.typephp.invoke('phpini_set',"
             "{file:'/tmp/typephp-flyenv-nonexistent.ini',key:'memory_limit',value:'256M'});})"
-            ".then(function(){return window.typephp.invoke('runtime_libs',{});})"
-            ".then(function(){return window.typephp.invoke('swoole_status',{});})"
             ".then(function(){return window.typephp.invoke('fpm_status',{});})"
             ".then(function(){return window.typephp.invoke('nginx_status',{});})"
             ".then(function(){return window.typephp.invoke('runtimes',{});})"

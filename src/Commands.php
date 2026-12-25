@@ -9,8 +9,6 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::PhpVersions => typephp_cmd_php_list(),
         ModuleId::Runtimes => typephp_cmd_languages(),
         ModuleId::Fpm => typephp_cmd_fpm_status($payload),
-        ModuleId::RuntimeLibs => typephp_cmd_runtime_libs(),
-        ModuleId::Swoole => typephp_cmd_swoole_status($payload),
         ModuleId::Logs => typephp_cmd_logs($payload),
         ModuleId::Nginx => typephp_cmd_nginx_status($payload),
         ModuleId::Docker => typephp_cmd_docker($payload),
@@ -42,13 +40,8 @@ function typephp_cmd_overview(array $payload): array
     typephp_scan_php_installs($installs);
     $masters = std::map<string, int>();
     typephp_scan_fpm_processes($masters);
-    $swooleEnabled = 0;
     $fpmInstalls = 0;
     foreach ($installs as $candidate) {
-        $swoole = typephp_probe_swoole($candidate, false);
-        if ($swoole->enabled) {
-            $swooleEnabled++;
-        }
         $fpm = typephp_probe_fpm($candidate, $masters, false);
         if ($fpm->fpmBinary !== '') {
             $fpmInstalls++;
@@ -56,7 +49,6 @@ function typephp_cmd_overview(array $payload): array
     }
     $logs = typephp_cmd_logs([]);
     $info['php_installs'] = count($installs);
-    $info['swoole_enabled'] = $swooleEnabled;
     $info['fpm_installs'] = $fpmInstalls;
     $info['nginx'] = typephp_cmd_nginx_status([]);
     $info['log_sources'] = count($logs['sources'] ?? []);
@@ -143,59 +135,6 @@ function typephp_cmd_php_ini(array $payload): array
     ];
 }
 
-/** Discover runtime shared libraries used by TypePHP and PHP installs. */
-function typephp_cmd_runtime_libs(): array
-{
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $libs = std::vector<RuntimeLibEntry>();
-    typephp_scan_runtime_libs($installs, $libs);
-    $items = [];
-    foreach ($libs as $lib) {
-        $items[] = $lib->toPayload();
-    }
-    return [
-        'phpx_home' => (string)getenv('PHPX_HOME'),
-        'ld_library_path' => typephp_is_windows()
-            ? (string)getenv('PATH')
-            : (string)getenv('LD_LIBRARY_PATH'),
-        'php_version' => (string)PHP_VERSION,
-        'total' => count($items),
-        'items' => $items,
-    ];
-}
-
-/** Inspect Swoole extension availability across PHP installations. */
-function typephp_cmd_swoole_status(array $payload): array
-{
-    $key = 'swoole_status:' . (string)($payload['path'] ?? '');
-    $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 60);
-    if (count($cached) > 0) {
-        return $cached;
-    }
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $install = typephp_cmd_install_target($installs, $payload);
-    if ($install === null) {
-        return ['error' => 'PHP installation not found'];
-    }
-    $status = typephp_probe_swoole($install, true);
-    $all = [];
-    foreach ($installs as $candidate) {
-        $one = typephp_probe_swoole($candidate, false);
-        $all[] = [
-            'name' => $one->install,
-            'version' => $one->version,
-            'enabled' => $one->enabled,
-            'so_path' => $one->soPath,
-        ];
-    }
-    $result = $status->toPayload();
-    $result['installs'] = $all;
-    typephp_cache_set($key, $result);
-    return $result;
-}
-
 /** Inspect PHP-FPM binaries, configs and running master processes. */
 function typephp_cmd_fpm_status(array $payload): array
 {
@@ -258,7 +197,7 @@ function typephp_cmd_nginx_status(array $payload): array
 }
 
 /** Fixed-size description table for all navigation modules. */
-function typephp_module_descriptions(): std::array<string, 14>
+function typephp_module_descriptions(): std::array<string, 12>
 {
     if (typephp_is_windows()) {
         $serviceDesc = 'Windows 服务状态与启停';
@@ -270,10 +209,7 @@ function typephp_module_descriptions(): std::array<string, 14>
         $serviceDesc = 'Systemd Service 状态与启停';
         $packageDesc = 'apt 软件包与可升级项管理';
     }
-    $libsDesc = typephp_is_windows()
-        ? 'php8embed.lib / phpx.dll 探测与版本管理'
-        : 'libphp.so / libphpx.so 探测与版本管理';
-    return std::array<string, 14>([
+    return std::array<string, 12>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
         'PHP 版本安装与切换',
@@ -282,8 +218,6 @@ function typephp_module_descriptions(): std::array<string, 14>
         'Nginx 服务状态与日志',
         'PHP 扩展安装/卸载与启用状态',
         'php.ini 配置项读取与编辑',
-        $libsDesc,
-        'Swoole 扩展与运行状态',
         'Docker 容器与镜像管理',
         $serviceDesc,
         $packageDesc,
@@ -305,8 +239,6 @@ function typephp_selftest(): string
     if (count($versions) > 0) {
         typephp_scan_php_ini($versions[0], $iniEntries);
     }
-    $runtimeLibs = std::vector<RuntimeLibEntry>();
-    typephp_scan_runtime_libs($versions, $runtimeLibs);
     $fpmMasters = std::map<string, int>();
     typephp_scan_fpm_processes($fpmMasters);
     $fpmCount = 0;
@@ -319,17 +251,6 @@ function typephp_selftest(): string
     $logs = typephp_cmd_logs([]);
     $logCount = count($logs['sources'] ?? []);
     $nginx = typephp_cmd_nginx_status([]);
-    $swooleEnabled = 0;
-    $swooleVersionSample = '';
-    foreach ($versions as $candidate) {
-        $swoole = typephp_probe_swoole($candidate, $swooleVersionSample === '');
-        if ($swoole->enabled) {
-            $swooleEnabled++;
-            if ($swooleVersionSample === '') {
-                $swooleVersionSample = $swoole->swooleVersion;
-            }
-        }
-    }
     $tmpDir = typephp_home_dir() . '/.typephp';
     if (!is_dir($tmpDir)) {
         mkdir($tmpDir, 0755, true);
@@ -366,9 +287,6 @@ function typephp_selftest(): string
         . ' extensions=' . (int)($exts['total'] ?? 0)
         . ' ini=' . count($iniEntries)
         . ' ini_write=' . ($iniWriteOk ? 'ok' : 'fail')
-        . ' libs=' . count($runtimeLibs)
-        . ' swoole=' . $swooleEnabled
-        . ' swoole_ver=' . $swooleVersionSample
         . ' fpm=' . $fpmCount
         . ' fpm_masters=' . count($fpmMasters)
         . ' log_sources=' . $logCount
@@ -394,8 +312,6 @@ function typephp_ipc_selftest(): string
         '{"id":4,"cmd":"php_detail","payload":{}}',
         '{"id":5,"cmd":"phpini_get","payload":{}}',
         '{"id":6,"cmd":"phpini_set","payload":{"file":"/tmp/typephp-flyenv-nonexistent.ini","key":"memory_limit","value":"256M"}}',
-        '{"id":7,"cmd":"runtime_libs","payload":{}}',
-        '{"id":8,"cmd":"swoole_status","payload":{}}',
         '{"id":9,"cmd":"fpm_status","payload":{}}',
         '{"id":10,"cmd":"nginx_status","payload":{}}',
         '{"id":11,"cmd":"runtimes","payload":{}}',
