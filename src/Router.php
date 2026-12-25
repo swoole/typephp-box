@@ -30,6 +30,12 @@ function typephp_dispatch(string $request_json): string
             webview_dialog_open($title, $dir, $filters, $multiple);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
         }
+        if ($cmd === 'dialog_select_dir') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'Select folder';
+            $dir = isset($payload['default_dir']) ? (string)$payload['default_dir'] : '';
+            webview_dialog_select_dir($title, $dir);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
+        }
         if ($cmd === 'dialog_save') {
             $title = isset($payload['title']) ? (string)$payload['title'] : 'Save file';
             $path = isset($payload['default_path']) ? (string)$payload['default_path'] : '';

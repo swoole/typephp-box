@@ -10,7 +10,28 @@
     'group3': ['系统与软件包', 'System & Packages'],
     'nav.app_info': ['概览', 'Overview'],
     'nav.logs': ['日志', 'Logs'],
+    'nav.projects': ['项目管理', 'Projects'],
     'nav.system_settings': ['系统设置', 'System Settings'],
+    'project.desc': ['管理本地开发项目，自动识别编程语言、依赖与环境要求', 'Manage local projects with automatic language, dependency and environment detection'],
+    'project.add': ['添加项目', 'Add Project'],
+    'project.refresh': ['重新分析', 'Re-analyze'],
+    'project.name': ['项目名称', 'Project Name'],
+    'project.dir': ['项目目录', 'Project Directory'],
+    'project.pick_dir': ['选择目录', 'Choose Folder'],
+    'project.confirm': ['确认添加', 'Add Project'],
+    'project.cancel': ['取消', 'Cancel'],
+    'project.empty': ['尚未添加项目，点击「添加项目」选择一个目录开始', 'No projects yet. Click "Add Project" to choose a folder'],
+    'project.remove': ['移除', 'Remove'],
+    'project.languages': ['编程语言', 'Languages'],
+    'project.files': ['文件数', 'Files'],
+    'project.deps': ['依赖与环境', 'Dependencies & Environment'],
+    'project.env': ['环境文件', 'Environment Files'],
+    'project.stats': ['已扫描 {n} 个文件', 'Scanned {n} files'],
+    'project.remove_confirm': ['确认移除「{n}」?（仅移除记录，不删除磁盘文件）', 'Remove "{n}"? (record only, files are kept)'],
+    'project.dep_count': ['{n} 项依赖', '{n} dependencies'],
+    'project.dev': ['dev', 'dev'],
+    'project.no_deps': ['未发现声明的项目级依赖', 'No declared project dependencies found'],
+    'project.choose_title': ['选择项目目录', 'Select Project Folder'],
     'nav.php_list': ['PHP 版本', 'PHP Versions'],
     'nav.runtimes': ['语言运行时', 'Runtimes'],
     'nav.fpm_status': ['PHP-FPM', 'PHP-FPM'],
@@ -281,6 +302,11 @@
   var dockerLogFilter = '';
   var dockerPruneConfirm = '';
   var settingsData = null;
+  var projectsData = null;
+  var projectFormOpen = false;
+  var projectForm = {name: '', path: '', nameTouched: false};
+  var projectSelectedPath = '';
+  var projectRemoveConfirm = '';
   var dbData = null;
   var dbRedisInfo = null;
   var dbRedisKeys = null;
@@ -503,6 +529,7 @@
   if (window.typephp && window.typephp.on) {
     window.typephp.dialog = {
       open: function (opts) { return waitDialog('dialog_open', opts); },
+      selectDir: function (opts) { return waitDialog('dialog_select_dir', opts); },
       save: function (opts) { return waitDialog('dialog_save', opts); },
       message: function (opts) { return waitDialog('dialog_message', opts); },
       confirm: function (opts) { return waitDialog('dialog_confirm', opts); }
@@ -1439,6 +1466,102 @@
       btn('tool', t('db.sql_run'), ' data-db-sql-run="1"') + '</div>' + resultBlock;
   }
 
+  function renderProjectForm() {
+    if (!projectFormOpen) return '';
+    return '<div class="summary">' +
+      '<input class="ini-search" data-project-name="1" placeholder="' + t('project.name') +
+      '" value="' + esc(projectForm.name) + '">' +
+      '<input class="ini-search" data-project-path="1" readonly placeholder="' + t('project.dir') +
+      '" value="' + esc(projectForm.path) + '">' +
+      btn('fileinfo', t('project.pick_dir'), ' data-project-pick-dir="1"') +
+      btn('ok', t('project.confirm'), ' data-project-submit="1"') +
+      btn('close', t('project.cancel'), ' data-project-add-cancel="1"') + '</div>';
+  }
+
+  function renderProjectDetail(it) {
+    if (!it) return '';
+    var languages = (it.languages || []).map(function (l) {
+      return '<tr><td>' + esc(l.name) + '</td><td class="num">' + esc(l.files) +
+        '</td><td>' + esc(l.share || 0) + '%</td></tr>';
+    }).join('');
+    var env = (it.environment || []).map(function (e) {
+      return '<span class="badge info">' + esc(e.file) +
+        (e.content ? ': ' + esc(e.content) : '') + '</span>';
+    }).join('');
+    var blocks = (it.dependencies || []).map(function (block) {
+      var meta = (block.meta || {});
+      var info = [];
+      if (meta.name) info.push(esc(meta.name));
+      if (meta.type) info.push(esc(meta.type));
+      if (meta.lock_packages) info.push(t('project.dep_count', {n: meta.lock_packages}) + ' (lock)');
+      if (meta.lock_file) info.push(esc(meta.lock_file));
+      var envBadges = (block.env || []).map(function (e) {
+        return '<span class="badge info">' + esc(e.key) + ': ' + esc(e.value) + '</span>';
+      }).join('');
+      var scriptBadges = (block.scripts || []).map(function (s) {
+        return '<span class="badge">' + esc(s.name) + '</span>';
+      }).join('');
+      var rows = (block.items || []).slice(0, 60).map(function (d) {
+        return '<tr><td>' + esc(d.name) + '</td><td>' + esc(d.version || '-') + '</td><td>' +
+          (d.dev ? badge(false, t('project.dev'), 'info') : '') + '</td></tr>';
+      }).join('');
+      var more = (block.items || []).length > 60
+        ? '<div class="summary">… ' + ((block.items).length - 60) + ' more</div>' : '';
+      return '<div class="summary"><strong>' + esc(block.label) + '</strong> · <code>' +
+        esc(block.file) + '</code>' + (info.length ? ' · ' + info.join(' · ') : '') + '</div>' +
+        (envBadges || scriptBadges ? '<div class="summary">' + envBadges + ' ' + scriptBadges + '</div>' : '') +
+        (rows ? '<table><thead><tr><th>' + t('common.name') + '</th><th>' +
+          t('common.version') + '</th><th>' + t('common.state') + '</th></tr></thead><tbody>' +
+          rows + '</tbody></table>' : '<div class="summary">' + t('project.no_deps') + '</div>') + more;
+    }).join('');
+    return '<div class="summary"><strong>' + esc(it.name) + '</strong> · <span class="path">' +
+      esc(it.path) + '</span> · ' + t('project.stats', {n: (it.stats || {}).files_scanned || 0}) + '</div>' +
+      (languages ? '<table><thead><tr><th>' + t('project.languages') +
+        '</th><th>' + t('project.files') + '</th><th>Share</th></tr></thead><tbody>' +
+        languages + '</tbody></table>' : '') +
+      (env ? '<div class="summary">' + t('project.env') + ': ' + env + '</div>' : '') +
+      (blocks || '<div class="summary">' + t('project.no_deps') + '</div>');
+  }
+
+  function renderProjects(data) {
+    if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
+    projectsData = data;
+    var list = data.projects || [];
+    var selected = null;
+    var rows = list.map(function (it) {
+      if (it.path === projectSelectedPath) selected = it;
+      var langBadges = (it.languages || []).slice(0, 4).map(function (l) {
+        return '<span class="badge ' + (l.share >= 30 ? 'on' : 'info') + '">' +
+          esc(l.name) + ' ' + esc(l.share || 0) + '%</span>';
+      }).join('');
+      var depCount = 0;
+      (it.dependencies || []).forEach(function (d) { depCount += (d.items || []).length; });
+      var isConfirm = projectRemoveConfirm === it.path;
+      return '<tr' + (it.path === projectSelectedPath ? ' class="clickable-row"' : '') + '>' +
+        '<td><strong>' + icon('code', 'table-icon') + esc(it.name) + '</strong></td>' +
+        '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
+        '<td>' + (langBadges || '-') + '</td>' +
+        '<td>' + (it.manifests || []).map(function (m) {
+          return '<span class="badge info">' + esc(m) + '</span>';
+        }).join('') + (depCount ? ' <span class="badge">' + t('project.dep_count', {n: depCount}) + '</span>' : '') + '</td>' +
+        '<td class="action">' +
+          btn('eye', t('common.details'), ' data-project-select="' + esc(it.path) + '"') + ' ' +
+          btn('icon_refresh', t('project.refresh'), ' data-project-refresh="' + esc(it.path) + '"') + ' ' +
+          btn('trash', isConfirm ? t('project.remove_confirm', {n: it.name}) : t('project.remove'),
+            ' data-project-remove="' + esc(it.path) + '"' + (isConfirm ? ' class="danger"' : '')) +
+        '</td></tr>';
+    }).join('');
+    return '<div class="summary">' + icon('code', 'table-icon') + t('project.desc') +
+      ' ' + btn('add', t('project.add'), ' data-project-add-open="1"') +
+      ' ' + btn('icon_refresh', t('project.refresh'), ' data-project-refresh-all="1"') + '</div>' +
+      renderProjectForm() +
+      (rows ? '<table><thead><tr><th>' + t('common.name') + '</th><th>' + t('common.path') +
+        '</th><th>' + t('project.languages') + '</th><th>' + t('project.deps') +
+        '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : emptyState(t('project.empty'), 'code')) +
+      renderProjectDetail(selected);
+  }
+
   function renderSettings(data) {
     var enabled = !!(data.tray_enabled);
     return '<div class="summary">' + icon('config', 'table-icon') + t('settings.desc') + '</div>' +
@@ -1513,7 +1636,7 @@
   }
 
   function cmdPayload(cmd) {
-    var p = ['php_list', 'app_info', 'system_settings', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
+    var p = ['php_list', 'app_info', 'system_settings', 'projects', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
     if (cmd === 'logs') {
       if (logSource) p.source = logSource;
       if (logCategory) p.category = logCategory;
@@ -1527,6 +1650,7 @@
     iniData = data;
     if (current === 'app_info') panel.innerHTML = renderOverview(data);
     else if (current === 'system_settings') panel.innerHTML = renderSettings(data);
+    else if (current === 'projects') panel.innerHTML = renderProjects(data);
     else if (current === 'php_list') panel.innerHTML = renderPhpList(data);
     else if (current === 'runtimes') panel.innerHTML = renderRuntimes(data);
     else if (current === 'extension_list') panel.innerHTML = renderExtensions(data);
@@ -1719,6 +1843,9 @@
       dbRedisPattern = e.target.value;
     } else if (e.target.matches('input[data-db-sqlite-path]')) {
       dbSqlitePath = e.target.value;
+    } else if (e.target.matches('input[data-project-name]')) {
+      projectForm.name = e.target.value;
+      projectForm.nameTouched = true;
     } else if (e.target.matches('[data-db-sql-field]')) {
       var field = e.target.getAttribute('data-db-sql-field');
       dbSqlConn[dbSqlEngine()][field] = e.target.value;
@@ -1835,10 +1962,105 @@
     });
   }
 
+  function rerenderProjects() {
+    if (projectsData) panel.innerHTML = renderProjects(projectsData);
+  }
+
   panel.addEventListener('click', function (e) {
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
       select(cmdBtn.getAttribute('data-cmd'));
+      return;
+    }
+    if (e.target.closest('button[data-project-add-open]')) {
+      projectFormOpen = true;
+      projectForm = {name: '', path: '', nameTouched: false};
+      projectRemoveConfirm = '';
+      rerenderProjects();
+      return;
+    }
+    if (e.target.closest('button[data-project-add-cancel]')) {
+      projectFormOpen = false;
+      rerenderProjects();
+      return;
+    }
+    var pickDirBtn = e.target.closest('button[data-project-pick-dir]');
+    if (pickDirBtn) {
+      pickDirBtn.disabled = true;
+      window.typephp.dialog.selectDir({title: t('project.choose_title')}).then(function (res) {
+        pickDirBtn.disabled = false;
+        if (!res || res.canceled || !res.path) return;
+        projectForm.path = res.path;
+        if (!projectForm.nameTouched) {
+          var parts = res.path.replace(/\\/g, '/').split('/');
+          projectForm.name = parts[parts.length - 1] || '';
+        }
+        rerenderProjects();
+      }, function (err) {
+        pickDirBtn.disabled = false;
+        showActionError(err.message);
+      });
+      return;
+    }
+    var submitBtn = e.target.closest('button[data-project-submit]');
+    if (submitBtn) {
+      if (!projectForm.path) {
+        showActionError(t('project.dir'));
+        return;
+      }
+      submitBtn.disabled = true;
+      invoke('project_add', {path: projectForm.path, name: projectForm.name}).then(function (res) {
+        submitBtn.disabled = false;
+        if (!res.ok) {
+          showActionError(res.error || t('common.error'));
+          return;
+        }
+        projectFormOpen = false;
+        projectSelectedPath = res.project ? res.project.path : projectForm.path;
+        load('projects');
+      }, function (err) {
+        submitBtn.disabled = false;
+        showActionError(err.message);
+      });
+      return;
+    }
+    var projectSelect = e.target.closest('button[data-project-select]');
+    if (projectSelect) {
+      projectSelectedPath = projectSelect.getAttribute('data-project-select');
+      projectRemoveConfirm = '';
+      rerenderProjects();
+      return;
+    }
+    var projectRefresh = e.target.closest('button[data-project-refresh]');
+    if (projectRefresh) {
+      projectRefresh.disabled = true;
+      invoke('project_refresh', {path: projectRefresh.getAttribute('data-project-refresh')}).then(function (res) {
+        if (!res.ok) showActionError(res.error || t('common.error'));
+        else load('projects');
+      }, function (err) { showActionError(err.message); });
+      return;
+    }
+    if (e.target.closest('button[data-project-refresh-all]')) {
+      load('projects', true);
+      return;
+    }
+    var projectRemove = e.target.closest('button[data-project-remove]');
+    if (projectRemove) {
+      var remPath = projectRemove.getAttribute('data-project-remove');
+      if (projectRemoveConfirm !== remPath) {
+        projectRemoveConfirm = remPath;
+        rerenderProjects();
+        return;
+      }
+      projectRemoveConfirm = '';
+      projectRemove.disabled = true;
+      invoke('project_remove', {path: remPath}).then(function (res) {
+        if (!res.ok) showActionError(res.error || t('common.error'));
+        else {
+          if (projectSelectedPath === remPath) projectSelectedPath = '';
+          load('projects');
+        }
+      }, function (err) { showActionError(err.message); });
       return;
     }
     var trayToggle = e.target.closest('button[data-settings-tray]');

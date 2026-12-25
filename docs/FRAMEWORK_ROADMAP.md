@@ -123,10 +123,11 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 系统设置页：`system_settings` 读取、`settings_set` 更新 `~/.typephp/flyenv-settings.json` 中的 `tray_enabled`（默认启用）；禁用托盘时立即隐藏托盘图标、不再自动创建，点击窗口关闭按钮允许真正退出而不是隐藏到无托盘入口。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
 - 前端点击委托：`panel` 的单一 `click` 监听内不得用 `var payload` 遮蔽外层 `payload()` 助手（`var` 提升会使扩展详情、扩展启停、FPM 控制、php.ini 保存等整条派发链抛出 `TypeError: payload is not a function`）；数据库 SQL 分支局部变量改名为 `sqlPayload`。
+- 项目管理（开发助手第一期）：`webview_dialog_select_dir()` 提供三端原生单选目录对话框（Linux GTK `SELECT_FOLDER`、macOS `NSOpenPanel` 仅目录、Windows `IFileDialog` + `FOS_PICKFOLDERS`），前端表单同时输入项目名称与目录；`src/Projects.php` 的有界扫描自动统计编程语言占比，并解析 `composer.json`、`package.json`、`go.mod`、`Cargo.toml`、`requirements.txt` / `pyproject.toml`、`pom.xml` / `build.gradle`、`Gemfile` 的依赖、版本约束、脚本与环境文件，结果持久化到 `~/.typephp/flyenv-projects.json`（0600）。`project_add/list/remove/refresh` 支持增删改与重新分析；构建与部署尚未实现，作为后续批次。
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=45 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=48 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
@@ -152,7 +153,8 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 点击窗口关闭按钮后窗口隐藏到托盘、进程与托盘图标均保留；托盘左键恢复并聚焦窗口，托盘菜单「退出」真正退出；窗口尺寸/位置/最大化状态在重启后恢复
 - [ ] 重复双击启动应用时只保留一个窗口与一个托盘图标，第二个进程唤醒已有窗口（包括已隐藏到托盘的状态）并退出，输出 `SINGLE_INSTANCE=existing`
 - [ ] 系统设置页可关闭/启用系统托盘，切换立即生效并重启后保持：禁用时无托盘图标、点击窗口关闭按钮直接退出；重新启用后托盘图标与菜单恢复正常
-- [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
+- [ ] 原生 `open` / `select_dir` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
+- [ ] 项目管理页可输入项目名称并通过系统原生目录选择器单选目录，添加后自动识别编程语言与各语言清单（composer.json / package.json / go.mod / Cargo.toml / requirements.txt 等）的依赖、版本约束、脚本与环境文件，详情页可查看；重新分析、移除与重启后持久化正常
 - [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）
 - [ ] 系统通知在通知中心或气球提示中可见（含中文标题与正文）
@@ -166,7 +168,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] PHP 扩展与 php.ini 不作为主菜单项，而是在 PHP 版本详情子页面中按所选 PHP 管理：可浏览/启停扩展、查看 `php --ri <ext>` 详情，读取、编辑与保存对应 PHP 的 php.ini；PHP-FPM 配置项保存与启停按权限执行并有清晰结果提示
 - [ ] 日志页可分别查看 PHP error log、PHP-FPM log 与 Nginx log；Nginx 仅展示信息（启停需 root，本期不做）
 - [ ] 包管理 / 服务 / Docker 清单由 `async_job_done` 事件触发即时刷新，无需等待 5 秒轮询兜底；容器日志与镜像清理、Docker 启动/停止操作响应正确
-- [ ] 数据库页顶部提供 MySQL / Redis / PostgreSQL / SQLite 四个页面级 tab，各 tab 仅展示对应数据库实例与操作面板（不出现其他数据库或 Docker 容器清单）；MySQL / Redis 实例名称后标注「宿主机」或「容器」部署；可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
+- [ ] 数据库页顶部提供 MySQL / Redis / PostgreSQL / SQLite 四个页面级 tab，各 tab 仅展示对应数据库实例与操作面板（不出现其他数据库或 Docker 容器清单）；MySQL / Redis 实例名称后标注「宿主机」或「容器」部署；可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，未点击「保存账号密码」时凭证仅存前端内存，点击后写入 0600 的用户目录文件
 - [ ] 环境变量页展示系统环境变量，无卡顿或报错
 
 ### 8.2 Linux（WebKitGTK 4.1 + GTK3）

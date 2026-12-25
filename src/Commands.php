@@ -353,6 +353,9 @@ function typephp_ipc_selftest(): string
         '{"id":45,"cmd":"db_credentials_get","payload":{"engine":"mysql"}}',
         '{"id":46,"cmd":"db_mysql_rows","payload":{"engine":"mysql","table":"bad;table"}}',
         '{"id":47,"cmd":"db_mysql_tables","payload":{"engine":"mysql","host":"evil.example"}}',
+        '{"id":48,"cmd":"project_list","payload":{}}',
+        '{"id":49,"cmd":"project_add","payload":{"path":"/nonexistent/typephp-flyenv-proj","name":"bad"}}',
+        '{"id":50,"cmd":"project_remove","payload":{"path":"/nonexistent/typephp-flyenv-proj"}}',
     ];
     $expectedRejections = [43 => 'invalid window size'];
     $ok = 0;

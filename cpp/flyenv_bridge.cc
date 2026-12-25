@@ -384,6 +384,13 @@ void php_webview_dialog_open(String title, String default_dir,
     }
 }
 
+void php_webview_dialog_select_dir(String title, String default_dir) {
+    if (g_webview != NULL) {
+        webview_dialog_select_dir(g_webview, title.data(), default_dir.data(),
+                                  typephp_on_dialog_result, NULL);
+    }
+}
+
 void php_webview_dialog_save(String title, String default_path,
                              String filters_json) {
     if (g_webview != NULL) {

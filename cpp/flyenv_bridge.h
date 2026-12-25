@@ -118,6 +118,7 @@ void php_webview_hide();
 void php_webview_quit();
 void php_webview_dialog_open(php::String title, php::String default_dir,
                              php::String filters_json, php::Int multiple);
+void php_webview_dialog_select_dir(php::String title, php::String default_dir);
 void php_webview_dialog_save(php::String title, php::String default_path,
                              php::String filters_json);
 void php_webview_dialog_message(php::String title, php::String message, php::Int kind);

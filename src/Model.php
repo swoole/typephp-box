@@ -6,6 +6,7 @@ enum ModuleId: string
 {
     case Overview = 'app_info';
     case Logs = 'logs';
+    case Projects = 'projects';
     case Settings = 'system_settings';
     case PhpVersions = 'php_list';
     case Runtimes = 'runtimes';
@@ -52,6 +53,7 @@ enum ModuleId: string
         return match ($this) {
             self::Overview => '概览',
             self::Logs => '日志',
+            self::Projects => '项目管理',
             self::Settings => '系统设置',
             self::PhpVersions => 'PHP 版本',
             self::Runtimes => '语言运行时',
@@ -73,6 +75,7 @@ enum ModuleId: string
             || $this === self::Fpm
             || $this === self::Nginx
             || $this === self::Logs
+            || $this === self::Projects
             || $this === self::Docker
             || $this === self::Systemd
             || $this === self::Apt
@@ -82,7 +85,7 @@ enum ModuleId: string
     public function group(): string
     {
         return match ($this) {
-            self::Overview, self::Logs, self::Settings => '系统',
+            self::Overview, self::Logs, self::Projects, self::Settings => '系统',
             self::PhpVersions, self::Runtimes => '语言与运行时',
             self::Fpm, self::Nginx => '服务',
             self::Docker, self::Systemd, self::Apt, self::Databases => '系统与软件包',
@@ -94,6 +97,7 @@ enum ModuleId: string
         return match ($this) {
             self::Overview => 'module-icon',
             self::Logs => 'log',
+            self::Projects => 'code',
             self::Settings => 'config',
             self::PhpVersions => 'php',
             self::Runtimes => 'code',
@@ -143,7 +147,7 @@ final class ModuleInfo
 #[Native]
 final class Navigation
 {
-    public std::array<ModuleId, 11> $order;
+    public std::array<ModuleId, 12> $order;
     public std::vector<string> $labels;
 
     public function __construct()

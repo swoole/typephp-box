@@ -67,7 +67,8 @@ function typephp_command_allowed(string $cmd): bool
 {
     if ($cmd === 'theme_set' || $cmd === 'lang_set' || $cmd === 'warmup_start'
         || $cmd === 'selection_set' || $cmd === 'async_job_start' || $cmd === 'async_job_status'
-        || $cmd === 'dialog_open' || $cmd === 'dialog_save' || $cmd === 'dialog_message'
+        || $cmd === 'dialog_open' || $cmd === 'dialog_select_dir'
+        || $cmd === 'dialog_save' || $cmd === 'dialog_message'
         || $cmd === 'dialog_confirm' || $cmd === 'window_close' || $cmd === 'window_navigate'
         || $cmd === 'window_focus' || $cmd === 'tray_set' || $cmd === 'tray_show'
         || $cmd === 'tray_hide' || $cmd === 'clipboard_read' || $cmd === 'clipboard_write'
