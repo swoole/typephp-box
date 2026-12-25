@@ -122,4 +122,61 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 包管理/服务/Docker 后台作业完成即通过 `async_job_done` 触发刷新，无需等待 5 秒轮询；窗口关闭后本进程启动的 worker 进程与作业文件被回收。
 - 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝，凭证不落盘。
 
-其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中人工确认。
+其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中按 §8 人工确认。
+
+## 8. 三端图形界面验收清单
+
+以下为真实桌面环境下的人工验收项，headless IPC 自检无法替代。§8.1 每端均需逐项通过，§8.2～§8.4 为各平台特有项；§5 中「本期不做」的能力不纳入本清单。
+
+### 8.1 三端通用（Linux / macOS / Windows 各自执行）
+
+**框架能力**
+
+- [ ] 启动后窗口标题、布局、SVG 图标与 `logo.png` 正常显示；`typephp://asset/ui/style.css` 经内嵌归档加载，无 404 与控制台错误，HTML 中包含 CSP meta
+- [ ] `window.typephp.invoke()` 正常往返；白名单外命令、非法 origin 与路径穿越资源请求被拒绝
+- [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
+- [ ] `close_requested` 返回 0 阻止关闭、返回 1 正常退出；窗口尺寸/位置/最大化状态在重启后恢复
+- [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
+- [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」正常触发 `tray_event`；切换语言后菜单文案同步刷新
+- [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）
+- [ ] 系统通知在通知中心或气球提示中可见（含中文标题与正文）
+- [ ] 关闭窗口后本进程启动的后台 worker 进程与 `flyenv-jobs` 作业文件被回收
+
+**应用功能**
+
+- [ ] 概览页显示 CPU、内存、磁盘、网络、uptime、load（无 load 概念的平台隐藏）、uname、系统发行版；语言徽章渐进加载，切页返回命中缓存不长时间空白
+- [ ] 明亮 / 暗黑主题切换立即生效并在重启后保持；中文 / 英文切换即时刷新界面文案与托盘菜单
+- [ ] 选中 PHP 版本后持久化保存，重启应用自动切回该版本
+- [ ] 点击 PHP 扩展展示 `php --ri <ext>` 详情；php.ini 与 PHP-FPM 配置项读取、编辑与保存正常；PHP-FPM 启停按权限执行并有清晰结果提示
+- [ ] 日志页可分别查看 PHP error log、PHP-FPM log 与 Nginx log；Nginx 仅展示信息（启停需 root，本期不做）
+- [ ] 包管理 / 服务 / Docker 清单由 `async_job_done` 事件触发即时刷新，无需等待 5 秒轮询兜底；容器日志与镜像清理、Docker 启动/停止操作响应正确
+- [ ] 数据库页可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
+- [ ] 环境变量页展示系统环境变量，无卡顿或报错
+
+### 8.2 Linux（WebKitGTK 4.1 + GTK3）
+
+- [ ] 已安装 `libwebkit2gtk-4.1-dev`、`libgtk-3-dev` 与 `notify-send`；串行构建成功，启动不依赖未安装的桌面组件
+- [ ] `GtkStatusIcon` 托盘在支持 StatusIcon 的 X11 桌面可见（如 XFCE / 经典 GNOME）；仅在 AppIndicator 下支持的桌面记录降级表现
+- [ ] `notify-send` 以 argv 数组调用，不经 shell；中文通知正常显示，缺少 `notify-send` 时不崩溃
+- [ ] apt 包列表与 systemd 服务列表异步加载不阻塞渲染；无管理员权限时安装/启停给出明确提示
+- [ ] 脚本语言面板展示 bash / sh，命令执行与超时封装无临时文件互相覆盖
+- [ ] GTK 弃用警告（如 `gtk_status_icon_*`）不影响功能
+
+### 8.3 macOS（WKWebView + AppKit）
+
+- [ ] WKWebView 首屏渲染正常，启动无卡死或白屏；无需额外运行依赖即可启动
+- [ ] launchd 服务列表与 Homebrew 包列表异步加载，点击不卡死、不阻塞 UI 渲染
+- [ ] `NSStatusItem` 菜单栏图标与 `NSMenu` 菜单可见，中英文文案切换后菜单立即刷新
+- [ ] `NSUserNotification` 通知在系统通知中心可见；若系统版本或权限限制导致不显示，记录系统设置项与降级表现
+- [ ] `NSPasteboard` 读写往返一致；`NSOpenPanel` / `NSSavePanel` / `NSAlert` 弹出与结果回调正常
+- [ ] Homebrew 不会被应用自动触发更新；后台作业回收与窗口几何恢复生效
+
+### 8.4 Windows（WebView2 + Win32）
+
+- [ ] 已安装 WebView2 Runtime，`WebView2Loader.dll` 与 `typephp-flyenv.exe` 同目录，启动无闪退或白屏；跨会话用户数据目录权限正常
+- [ ] `Shell_NotifyIconW` 托盘图标（从内存 ICO 字节构造、不写临时文件）在任务栏通知区域可见，左键/右键菜单及中文文案切换正常
+- [ ] `NOTIFYICONDATAW` 气球通知可见；`CF_UNICODETEXT` 剪贴板中文读写往返一致
+- [ ] `GetOpenFileNameW` / `GetSaveFileNameW` / `MessageBoxW` 对话框结果与前端 Promise 行为正确
+- [ ] winget 包列表、Windows Services 服务列表与 Docker 清单异步加载；PowerShell / CMD 脚本语言检测正常展示，不再显示 bash 报错
+- [ ] CPU / 内存数值非零，无 load 指标行；首屏启动无明显长时间无响应
+- [ ] 中英文切换、明亮/暗黑主题、窗口几何恢复与后台作业回收生效
