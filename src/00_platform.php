@@ -317,7 +317,7 @@ function typephp_timeout_cmd(string $duration, string $command): string
             . '-PassThru -WindowStyle Hidden -RedirectStandardOutput $args[2] '
             . '-RedirectStandardError $args[3]; '
             . 'if(-not $p.WaitForExit([int]$args[0]*1000)){'
-            . 'taskkill /T /F /PID $p.Id 2>$null | Out-Null; $p.Kill()}; '
+            . 'taskkill /T /F /PID $p.Id 2>$null | Out-Null}; '
             . 'if(Test-Path -LiteralPath $args[2]){'
             . 'Get-Content -LiteralPath $args[2] -Raw -Encoding UTF8}';
         file_put_contents($psFile, "\xFF\xFE" . typephp_utf16le($ps));
