@@ -107,6 +107,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 资源与安全：`typephp://asset/<项目根相对路径>` 由三端 URI scheme handler 通过 `typephp_asset_read()` 读取内嵌归档（已用于 `ui/` 图标与资源）；`webview_set_csp()` 在 `webview_set_html()` 注入 CSP meta；`Router.php` 校验命令白名单与 origin；`window_navigate`、`window_close` 命令受白名单约束。
 - 托盘/剪贴板/通知：三端实现 `webview_tray_*`、`webview_clipboard_*`、`webview_notify`，C 回调经 `typephp_on_tray_event()` 推送 `tray_event`；前端 `window.typephp.tray/clipboard/notify` 封装，启动时自动创建托盘图标与「显示窗口 / 退出」菜单，语言切换时刷新菜单文案。
 - 异步作业事件推送：`cpp/flyenv_bridge.cc` 的监听线程扫描 `flyenv-jobs/*.done` 并调用 `webview_emit("async_job_done")`；桥接层缓冲早期事件，前端收到后立刻拉取 `async_job_status`，保留 5 秒轮询兜底。`package_inventory`、`service_inventory`、`docker_inventory` 三类慢读取走同一协议。
+- 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过环境变量传递且仅存于前端内存，不落盘、不缓存。
 
 ## 7. 验收标准
 

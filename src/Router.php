@@ -113,6 +113,10 @@ function typephp_dispatch(string $request_json): string
             webview_notify($title, $message);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['shown' => true]]);
         }
+        if ($cmd === 'db_sql_tables' || $cmd === 'db_sql_schema' || $cmd === 'db_sql_query') {
+            return typephp_ipc_json(['id' => $id, 'ok' => true,
+                'result' => typephp_cmd_db_sql($payload, $cmd)]);
+        }
         if ($cmd === 'theme_set') {
             $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
             $dir = typephp_home_dir() . '/.typephp';

@@ -430,6 +430,8 @@ function typephp_ipc_selftest(): string
         '{"id":38,"cmd":"notify","payload":{"title":"TypePHP","message":"selftest"}}',
         '{"id":39,"cmd":"window_focus","payload":{}}',
         '{"id":40,"cmd":"async_job_start","payload":{"kind":"docker_inventory","refresh":true}}',
+        '{"id":41,"cmd":"db_sql_query","payload":{"engine":"evil","sql":"SELECT 1"}}',
+        '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
     ];
     $ok = 0;
     $failed = 0;

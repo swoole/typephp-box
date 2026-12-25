@@ -208,6 +208,14 @@
     'db.empty_db': ['(空库)', '(empty)'],
     'db.no_schema': ['(无 schema)', '(no schema)'],
     'db.sqlite': ['SQLite 文件检查（只读）', 'SQLite file inspection (read-only)'],
+    'db.sql_connect': ['MySQL / PostgreSQL 只读查询（仅本机，凭证不保存）', 'MySQL / PostgreSQL read-only query (loopback only, credentials not saved)'],
+    'db.sql_user': ['用户', 'User'],
+    'db.sql_password': ['密码', 'Password'],
+    'db.sql_database': ['数据库', 'Database'],
+    'db.sql_tables': ['读取表列表', 'List Tables'],
+    'db.sql_run': ['执行只读查询', 'Run Read-only Query'],
+    'db.sql_placeholder': ['SELECT * FROM table_name LIMIT 20', 'SELECT * FROM table_name LIMIT 20'],
+    'db.sql_error': ['查询失败', 'Query failed'],
     'db.view_schema': ['查看 Schema', 'Inspect Schema'],
     'db.listening': [' · 监听中', ' · listening'],
     'db.not_listening': [' · 未监听', ' · not listening'],
@@ -267,6 +275,11 @@
   var dbRedisValue = null;
   var dbSqlitePath = '';
   var dbSqliteResult = null;
+  // In-memory only: database credentials are never persisted to disk.
+  var dbConn = {engine: 'mysql', host: '127.0.0.1', port: '3306', user: '', password: '', database: ''};
+  var dbSqlText = '';
+  var dbSqlTables = null;
+  var dbSqlResult = null;
   var dbFlushConfirm = '';
   var systemdData = null;
   var systemdFilter = '';
@@ -1289,6 +1302,53 @@
       ' ' + btn('fileinfo', t('db.view_schema'), ' data-db-sqlite-inspect="1"') + '</div>' + schemaBlock;
   }
 
+  function dbSqlPayload() {
+    return {
+      engine: dbConn.engine,
+      host: dbConn.host,
+      port: dbConn.port,
+      user: dbConn.user,
+      password: dbConn.password,
+      database: dbConn.database
+    };
+  }
+
+  function renderSqlPanel(items) {
+    var engines = [];
+    if (items.some(function (it) { return it.id === 'mysql'; })) engines.push('mysql');
+    if (items.some(function (it) { return it.id === 'postgres'; })) engines.push('postgres');
+    if (engines.length === 0) return '';
+    var opts = engines.map(function (e) {
+      return '<option value="' + e + '"' + (dbConn.engine === e ? ' selected' : '') + '>' +
+        (e === 'mysql' ? 'MySQL' : 'PostgreSQL') + '</option>';
+    }).join('');
+    var tableBtns = (dbSqlTables && dbSqlTables.ok)
+      ? (String(dbSqlTables.output || '').split('\n').map(function (line) {
+          var name = line.trim();
+          if (!name || name.length > 64 || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name)) return '';
+          return '<button class="log-source" data-db-sql-table="' + esc(name) + '">' + esc(name) + '</button>';
+        }).filter(Boolean).join('') || '<span class="log-missing">' + t('db.empty_db') + '</span>')
+      : '';
+    var resultBlock = dbSqlResult
+      ? '<div class="summary">' + (dbSqlResult.ok ? t('db.sql_run') : t('db.sql_error')) + ': ' +
+          esc(dbSqlResult.error || '') + '</div>' +
+        '<pre class="raw-output">' + esc(dbSqlResult.output || '(empty)') + '</pre>'
+      : '';
+    return '<div class="summary">' + icon('mysql', 'table-icon') + t('db.sql_connect') + '</div>' +
+      '<div class="summary">' +
+      '<select data-db-sql-field="engine">' + opts + '</select> ' +
+      '<input class="ini-search" data-db-sql-field="host" placeholder="127.0.0.1" value="' + esc(dbConn.host) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="port" placeholder="3306" value="' + esc(dbConn.port) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="user" placeholder="' + t('db.sql_user') + '" value="' + esc(dbConn.user) + '"> ' +
+      '<input class="ini-search" type="password" data-db-sql-field="password" placeholder="' + t('db.sql_password') + '" value="' + esc(dbConn.password) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="database" placeholder="' + t('db.sql_database') + '" value="' + esc(dbConn.database) + '"> ' +
+      btn('module-icon', t('db.sql_tables'), ' data-db-sql-tables="1"') + '</div>' +
+      (tableBtns ? '<div class="log-toolbar">' + tableBtns + '</div>' : '') +
+      '<div class="summary"><textarea class="ini-search" rows="2" data-db-sql-text="1" placeholder="' +
+        t('db.sql_placeholder') + '">' + esc(dbSqlText) + '</textarea> ' +
+      btn('tool', t('db.sql_run'), ' data-db-sql-run="1"') + '</div>' + resultBlock;
+  }
+
   function renderDatabases(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     dbData = data;
@@ -1319,6 +1379,7 @@
     if (items.some(function (it) { return it.id === 'sqlite'; })) {
       html += renderSqlitePanel();
     }
+    html += renderSqlPanel(items);
     return html;
   }
 
@@ -1516,11 +1577,26 @@
       dbRedisPattern = e.target.value;
     } else if (e.target.matches('input[data-db-sqlite-path]')) {
       dbSqlitePath = e.target.value;
+    } else if (e.target.matches('[data-db-sql-field]')) {
+      var field = e.target.getAttribute('data-db-sql-field');
+      dbConn[field] = e.target.value;
+      if (field === 'engine') dbConn.port = dbConn.engine === 'mysql' ? '3306' : '5432';
+    } else if (e.target.matches('textarea[data-db-sql-text]')) {
+      dbSqlText = e.target.value;
     }
   });
 
   panel.addEventListener('change', function (e) {
-    if (e.target.matches('select[data-log-lines]')) {
+    if (e.target.matches('select[data-db-sql-field]')) {
+      var field = e.target.getAttribute('data-db-sql-field');
+      dbConn[field] = e.target.value;
+      if (field === 'engine') {
+        dbConn.port = dbConn.engine === 'mysql' ? '3306' : '5432';
+        dbSqlTables = null;
+        dbSqlResult = null;
+      }
+      if (dbData) panel.innerHTML = renderDatabases(dbData);
+    } else if (e.target.matches('select[data-log-lines]')) {
       logLines = parseInt(e.target.value, 10) || 200;
       load('logs');
     } else if (e.target.matches('select[data-docker-log-lines]')) {
@@ -1685,6 +1761,44 @@
           dbSqliteResult = res;
           if (dbData) panel.innerHTML = renderDatabases(dbData);
         }
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbSqlTablesBtn = e.target.closest('button[data-db-sql-tables]');
+    if (dbSqlTablesBtn) {
+      dbSqlTablesBtn.disabled = true;
+      invoke('db_sql_tables', dbSqlPayload()).then(function (res) {
+        dbSqlTables = res;
+        dbSqlResult = res.ok ? null : {ok: false, error: res.error};
+        if (dbData) panel.innerHTML = renderDatabases(dbData);
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbSqlRunBtn = e.target.closest('button[data-db-sql-run]');
+    if (dbSqlRunBtn) {
+      dbSqlRunBtn.disabled = true;
+      var payload = dbSqlPayload();
+      payload.sql = dbSqlText;
+      invoke('db_sql_query', payload).then(function (res) {
+        dbSqlResult = res;
+        if (dbData) panel.innerHTML = renderDatabases(dbData);
+      }, function (err) {
+        showActionError(err.message);
+      });
+      return;
+    }
+    var dbSqlTableBtn = e.target.closest('button[data-db-sql-table]');
+    if (dbSqlTableBtn) {
+      dbSqlTableBtn.disabled = true;
+      var payload = dbSqlPayload();
+      payload.table = dbSqlTableBtn.getAttribute('data-db-sql-table');
+      invoke('db_sql_schema', payload).then(function (res) {
+        dbSqlResult = res;
+        if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
       });

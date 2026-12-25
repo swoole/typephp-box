@@ -299,6 +299,7 @@ td.path { color: var(--muted); max-width: 340px; overflow: hidden; text-overflow
 }
 .ini-search { margin-left: 10px; min-width: 180px; }
 .ini-input { width: 100%; max-width: 360px; }
+textarea.ini-search { width: 100%; min-width: 260px; resize: vertical; font-family: monospace; }
 td code { font-family: inherit; word-break: break-all; }
 td.action .mini-btn { opacity: 1; }
 .link-btn {

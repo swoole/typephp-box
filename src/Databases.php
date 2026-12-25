@@ -310,3 +310,138 @@ function typephp_db_sqlite_inspect(array $payload): array
     }
     return $result;
 }
+
+/** Validate loopback SQL connection parameters; credentials are never cached. */
+function typephp_db_sql_target(array $payload, string $engine): array
+{
+    $bin = typephp_cmd_available($engine === 'mysql' ? 'mysql' : 'psql');
+    if ($bin === '') {
+        return ['ok' => false, 'error' => ($engine === 'mysql' ? 'mysql' : 'psql') . ' client not found'];
+    }
+    $host = isset($payload['host']) ? trim((string)$payload['host']) : '127.0.0.1';
+    if ($host !== '127.0.0.1' && $host !== 'localhost' && $host !== '::1') {
+        return ['ok' => false, 'error' => 'only loopback database connections are allowed'];
+    }
+    $defaultPort = $engine === 'mysql' ? 3306 : 5432;
+    $port = isset($payload['port']) && (string)$payload['port'] !== ''
+        ? (int)$payload['port'] : $defaultPort;
+    if ($port < 1 || $port > 65535) {
+        return ['ok' => false, 'error' => 'invalid port'];
+    }
+    $user = isset($payload['user']) ? trim((string)$payload['user']) : '';
+    if ($user !== '' && preg_match('/^[A-Za-z0-9_.-]{1,64}$/D', $user) !== 1) {
+        return ['ok' => false, 'error' => 'invalid user name'];
+    }
+    $database = isset($payload['database']) ? trim((string)$payload['database']) : '';
+    if ($database !== '' && preg_match('/^[A-Za-z0-9_.-]{1,64}$/D', $database) !== 1) {
+        return ['ok' => false, 'error' => 'invalid database name'];
+    }
+    $password = isset($payload['password']) ? (string)$payload['password'] : '';
+    if (strlen($password) > 128 || preg_match('/[\r\n\0]/', $password) === 1) {
+        return ['ok' => false, 'error' => 'invalid password'];
+    }
+    if (typephp_is_windows() && preg_match('/[%\"^!]/', $password) === 1) {
+        return ['ok' => false, 'error' => 'password contains unsupported Windows shell characters'];
+    }
+    return [
+        'ok' => true,
+        'bin' => $bin,
+        'host' => $host,
+        'port' => $port,
+        'user' => $user,
+        'database' => $database,
+        'password' => $password,
+    ];
+}
+
+/** Only a single read-only statement is accepted. */
+function typephp_db_sql_is_readonly(string $sql): bool
+{
+    $sql = trim($sql);
+    if ($sql === '' || strlen($sql) > 4000 || strpos($sql, ';') !== false) {
+        return false;
+    }
+    if (preg_match('/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN)\s/i', $sql) !== 1) {
+        return false;
+    }
+    return preg_match('/\b(INTO\s+OUTFILE|INTO\s+DUMPFILE|LOAD_FILE|COPY\s+\w+\s+TO)\b/i', $sql) !== 1;
+}
+
+/** Execute one read-only SQL statement via the local CLI using a temp SQL file. */
+function typephp_db_sql_exec(array $target, string $sql): array
+{
+    $sqlFile = typephp_home_dir() . '/.typephp/flyenv-sql-' . getmypid() . '.sql';
+    if (file_put_contents($sqlFile, $sql, LOCK_EX) === false) {
+        return ['ok' => false, 'error' => 'cannot write temporary SQL file'];
+    }
+    $engine = $target['engine'];
+    $args = escapeshellarg($target['bin'])
+        . ' -h ' . escapeshellarg($target['host'])
+        . ($engine === 'mysql' ? ' -P ' : ' -p ') . escapeshellarg((string)$target['port']);
+    if ($target['user'] !== '') {
+        $args .= ($engine === 'mysql' ? ' -u ' : ' -U ') . escapeshellarg($target['user']);
+    }
+    if ($target['database'] !== '') {
+        $args .= ($engine === 'mysql' ? ' --database=' : ' -d ')
+            . escapeshellarg($target['database']);
+    }
+    if ($engine === 'mysql') {
+        $args .= ' --batch --skip-column-names < ' . escapeshellarg($sqlFile) . ' 2>&1';
+        $env = 'MYSQL_PWD';
+    } else {
+        $args .= ' -X -A -t -f ' . escapeshellarg($sqlFile) . ' 2>&1';
+        $env = 'PGPASSWORD';
+    }
+    if (typephp_is_windows()) {
+        $cmd = 'set "' . $env . '=' . $target['password'] . '" && ' . $args;
+    } else {
+        $cmd = $env . '=' . escapeshellarg($target['password']) . ' ' . $args;
+    }
+    $out = trim((string)shell_exec(typephp_timeout_cmd('10s', $cmd)));
+    @unlink($sqlFile);
+    if (strlen($out) > 20000) {
+        $out = substr($out, 0, 20000) . '... (truncated)';
+    }
+    $lines = explode("\n", $out);
+    if (count($lines) > 200) {
+        $out = implode("\n", array_slice($lines, 0, 200)) . '... (truncated)';
+    }
+    $failed = preg_match('/^\s*(ERROR|FATAL|psql:|mysql:)/im', $out) === 1;
+    return ['ok' => !$failed, 'engine' => $engine, 'output' => $out];
+}
+
+/** Dispatch table/schema/read-only query commands for MySQL and PostgreSQL. */
+function typephp_cmd_db_sql(array $payload, string $action): array
+{
+    $engine = isset($payload['engine']) ? (string)$payload['engine'] : '';
+    if ($engine !== 'mysql' && $engine !== 'postgres') {
+        return ['ok' => false, 'error' => 'unsupported database engine'];
+    }
+    $target = typephp_db_sql_target($payload, $engine);
+    if (!$target['ok']) {
+        return $target;
+    }
+    $target['engine'] = $engine;
+    if ($action === 'db_sql_query') {
+        $sql = isset($payload['sql']) ? (string)$payload['sql'] : '';
+        if (!typephp_db_sql_is_readonly($sql)) {
+            return ['ok' => false, 'error' => 'only a single read-only SELECT/SHOW/DESCRIBE/EXPLAIN statement is allowed'];
+        }
+        return typephp_db_sql_exec($target, $sql);
+    }
+    if ($action === 'db_sql_tables') {
+        $sql = $engine === 'mysql'
+            ? 'SHOW TABLES'
+            : "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename";
+        return typephp_db_sql_exec($target, $sql);
+    }
+    $table = isset($payload['table']) ? (string)$payload['table'] : '';
+    if ($table === '' || preg_match('/^[A-Za-z_][A-Za-z0-9_.]{0,63}$/D', $table) !== 1) {
+        return ['ok' => false, 'error' => 'invalid table name'];
+    }
+    $sql = $engine === 'mysql'
+        ? 'SHOW CREATE TABLE `' . $table . '`'
+        : "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = '"
+            . $table . "' ORDER BY ordinal_position";
+    return typephp_db_sql_exec($target, $sql);
+}

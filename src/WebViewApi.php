@@ -65,7 +65,8 @@ function typephp_command_allowed(string $cmd): bool
         || $cmd === 'dialog_confirm' || $cmd === 'window_close' || $cmd === 'window_navigate'
         || $cmd === 'window_focus' || $cmd === 'tray_set' || $cmd === 'tray_show'
         || $cmd === 'tray_hide' || $cmd === 'clipboard_read' || $cmd === 'clipboard_write'
-        || $cmd === 'notify') {
+        || $cmd === 'notify' || $cmd === 'db_sql_tables' || $cmd === 'db_sql_schema'
+        || $cmd === 'db_sql_query') {
         return true;
     }
     if (SystemActionId::tryFrom($cmd) !== null) {
