@@ -416,12 +416,14 @@ function typephp_db_sql_exec(array $target, string $sql, bool $withHeader = fals
     }
     $out = trim((string)shell_exec($cmd));
     @unlink($sqlFile);
-    if (strlen($out) > 20000) {
-        $out = substr($out, 0, 20000) . '... (truncated)';
+    $maxChars = $withHeader ? 120000 : 20000;
+    $maxLines = $withHeader ? 250 : 200;
+    if (strlen($out) > $maxChars) {
+        $out = substr($out, 0, $maxChars) . '... (truncated)';
     }
     $lines = explode("\n", $out);
-    if (count($lines) > 200) {
-        $out = implode("\n", array_slice($lines, 0, 200)) . '... (truncated)';
+    if (count($lines) > $maxLines) {
+        $out = implode("\n", array_slice($lines, 0, $maxLines)) . '... (truncated)';
     }
     $failed = preg_match('/^\s*(ERROR|FATAL|psql:|mysql:)/im', $out) === 1;
     return ['ok' => !$failed, 'engine' => $engine, 'output' => $out];
@@ -559,7 +561,7 @@ function typephp_db_sql_lines(string $output): array
 }
 
 /** Run one read-only SELECT and parse mysql's tab-separated header and rows. */
-function typephp_db_sql_rows(array $target, string $sql): array
+function typephp_db_sql_rows(array $target, string $sql, int $rowLimit = 50): array
 {
     $res = typephp_db_sql_exec($target, $sql, true);
     if (!$res['ok']) {
@@ -574,7 +576,7 @@ function typephp_db_sql_rows(array $target, string $sql): array
             continue;
         }
         $rows[] = explode("\t", (string)$lines[$i]);
-        if (count($rows) >= 50) {
+        if (count($rows) >= $rowLimit) {
             break;
         }
     }
@@ -632,6 +634,11 @@ function typephp_db_mysql_connect(array $payload): array
         'columns' => [],
         'rows' => [],
         'row_count' => 0,
+        'page' => 1,
+        'page_size' => 50,
+        'total' => 0,
+        'total_pages' => 1,
+        'count_ok' => false,
     ];
     if ($database === '') {
         return $result;
@@ -650,6 +657,11 @@ function typephp_db_mysql_connect(array $payload): array
             $result['columns'] = $rows['columns'];
             $result['rows'] = $rows['rows'];
             $result['row_count'] = $rows['row_count'];
+            $result['page'] = $rows['page'];
+            $result['page_size'] = $rows['page_size'];
+            $result['total'] = $rows['total'];
+            $result['total_pages'] = $rows['total_pages'];
+            $result['count_ok'] = $rows['count_ok'];
         } else {
             $result['error'] = $rows['error'] ?? 'cannot read table rows';
         }
@@ -675,6 +687,20 @@ function typephp_db_mysql_tables(array $payload): array
     ];
 }
 
+function typephp_db_mysql_count(array $target, string $table): array
+{
+    $sql = 'SELECT COUNT(*) FROM ' . typephp_db_mysql_quote_table($table);
+    $res = typephp_db_sql_exec($target, $sql);
+    if (!$res['ok']) {
+        return ['ok' => false, 'total' => 0];
+    }
+    $line = trim((string)$res['output']);
+    if (preg_match('/^([0-9]+)$/D', $line, $m) !== 1) {
+        return ['ok' => false, 'total' => 0];
+    }
+    return ['ok' => true, 'total' => (int)$m[1]];
+}
+
 function typephp_db_mysql_rows(array $payload): array
 {
     $target = typephp_db_sql_saved_target($payload, 'mysql');
@@ -686,11 +712,36 @@ function typephp_db_mysql_rows(array $payload): array
     if ($table === '' || preg_match('/^[A-Za-z_][A-Za-z0-9_.$-]{0,63}$/D', $table) !== 1) {
         return ['ok' => false, 'error' => 'invalid table name'];
     }
-    $res = typephp_db_sql_rows($target, 'SELECT * FROM ' . typephp_db_mysql_quote_table($table) . ' LIMIT 50');
+    $pageSize = isset($payload['page_size']) ? (int)$payload['page_size'] : 50;
+    if ($pageSize < 1) {
+        $pageSize = 50;
+    }
+    if ($pageSize > 200) {
+        $pageSize = 200;
+    }
+    $page = isset($payload['page']) ? (int)$payload['page'] : 1;
+    if ($page < 1) {
+        $page = 1;
+    }
+    $count = typephp_db_mysql_count($target, $table);
+    $total = $count['ok'] ? $count['total'] : 0;
+    $totalPages = $total > 0 ? (int)ceil($total / $pageSize) : 1;
+    if ($page > $totalPages) {
+        $page = $totalPages;
+    }
+    $offset = ($page - 1) * $pageSize;
+    $sql = 'SELECT * FROM ' . typephp_db_mysql_quote_table($table)
+        . ' LIMIT ' . $pageSize . ' OFFSET ' . $offset;
+    $res = typephp_db_sql_rows($target, $sql, $pageSize);
     if (!$res['ok']) {
         return $res;
     }
     $res['database'] = $target['database'];
     $res['table'] = $table;
+    $res['page'] = $page;
+    $res['page_size'] = $pageSize;
+    $res['total'] = $total;
+    $res['total_pages'] = $totalPages;
+    $res['count_ok'] = $count['ok'];
     return $res;
 }

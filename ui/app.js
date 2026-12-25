@@ -208,7 +208,14 @@
     'db.sql_connected': ['已连接 MySQL {v}', 'Connected to MySQL {v}'],
     'db.sql_select_db': ['选择数据库', 'Select database'],
     'db.sql_select_table': ['选择数据表', 'Select table'],
-    'db.sql_rows': ['表 {t} · {n} 条记录（最多 50）', 'Table {t} · {n} rows (max 50)'],
+    'db.sql_rows': ['表 {t} · 本页 {n} 条记录', 'Table {t} · {n} rows on this page'],
+    'db.page_info': ['第 {p} / {tp} 页 · 共 {n} 条', 'Page {p} / {tp} · {n} rows total'],
+    'db.page_info_unknown': ['第 {p} 页 · 总行数未知', 'Page {p} · total rows unknown'],
+    'db.page_size': ['每页条数', 'Rows per page'],
+    'db.page_first': ['首页', 'First'],
+    'db.page_prev': ['上一页', 'Prev'],
+    'db.page_next': ['下一页', 'Next'],
+    'db.page_last': ['末页', 'Last'],
     'db.sql_no_rows': ['表中没有记录', 'No rows in this table'],
     'db.sql_saved': ['账号密码已保存到本机', 'Credentials saved locally'],
     'db.sql_tables': ['读取表列表', 'List Tables'],
@@ -288,7 +295,8 @@
   };
   var dbMysqlSession = {
     connected: false, version: '', databases: [], database: '',
-    tables: [], table: '', columns: [], rows: [], row_count: 0, error: ''
+    tables: [], table: '', columns: [], rows: [], row_count: 0,
+    page: 1, page_size: 50, total: 0, total_pages: 1, count_ok: false, error: ''
   };
   var dbSqlTextByEngine = {mysql: '', postgres: ''};
   var dbSqlTablesByEngine = {mysql: null, postgres: null};
@@ -1366,8 +1374,25 @@
           return '<td>' + esc(row[i] === undefined ? '' : row[i]) + '</td>';
         }).join('') + '</tr>';
       }).join('');
+      var page = Math.max(1, s.page || 1);
+      var totalPages = Math.max(1, s.total_pages || 1);
+      var atFirst = page <= 1;
+      var atLast = !s.count_ok || page >= totalPages;
+      var sizeOptions = [20, 50, 100, 200].map(function (n) {
+        return '<option value="' + n + '"' + (n === s.page_size ? ' selected' : '') + '>' + n + '</option>';
+      }).join('');
+      var pager = '<div class="summary db-pager">' +
+        btn('goback', t('db.page_first'), ' data-db-page="1"' + (atFirst ? ' disabled' : '')) +
+        btn('back', t('db.page_prev'), ' data-db-page="' + (page - 1) + '"' + (atFirst ? ' disabled' : '')) +
+        '<span>' + (s.count_ok ? t('db.page_info', {p: page, tp: totalPages, n: s.total || 0})
+          : t('db.page_info_unknown', {p: page})) + '</span>' +
+        btn('add', t('db.page_next'), ' data-db-page="' + (page + 1) + '"' + (atLast ? ' disabled' : '')) +
+        btn('expand', t('db.page_last'), ' data-db-page="' + totalPages + '"' + (atLast ? ' disabled' : '')) +
+        '<select class="ini-search" data-db-sql-page-size="1" title="' + t('db.page_size') + '">' +
+        sizeOptions + '</select></div>';
       html += '<div class="summary">' + t('db.sql_rows', {t: s.table, n: s.row_count || 0}) + '</div>' +
-        '<div class="table-scroll"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+        '<div class="table-scroll"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>' +
+        pager;
     } else {
       html += '<div class="summary">' + t('db.sql_no_rows') + '</div>';
     }
@@ -1712,7 +1737,10 @@
     } else if (e.target.matches('select[data-db-sql-db-select]')) {
       loadMysqlTables(e.target.value, true);
     } else if (e.target.matches('select[data-db-sql-table-select]')) {
-      loadMysqlRows(e.target.value);
+      loadMysqlRows(e.target.value, 1);
+    } else if (e.target.matches('select[data-db-sql-page-size]')) {
+      dbMysqlSession.page_size = parseInt(e.target.value, 10) || 50;
+      loadMysqlRows(dbMysqlSession.table, 1);
     }
   });
 
@@ -1746,11 +1774,15 @@
       if (table && dbMysqlSession.tables.indexOf(table) < 0) table = dbMysqlSession.tables[0] || '';
       dbMysqlSession.table = table;
       if (table) {
-        loadMysqlRows(table);
+        loadMysqlRows(table, 1);
       } else {
         dbMysqlSession.columns = [];
         dbMysqlSession.rows = [];
         dbMysqlSession.row_count = 0;
+        dbMysqlSession.page = 1;
+        dbMysqlSession.total = 0;
+        dbMysqlSession.total_pages = 1;
+        dbMysqlSession.count_ok = false;
         rerenderDatabases();
       }
     }, function (err) {
@@ -1759,10 +1791,12 @@
     });
   }
 
-  function loadMysqlRows(table) {
+  function loadMysqlRows(table, page) {
     var p = dbSqlPayload('mysql');
     p.database = dbMysqlSession.database;
     p.table = table;
+    p.page = page || 1;
+    p.page_size = dbMysqlSession.page_size || 50;
     return invoke('db_mysql_rows', p).then(function (res) {
       if (!res.ok) {
         dbMysqlSession.error = res.error || t('db.sql_error');
@@ -1775,6 +1809,11 @@
         dbMysqlSession.columns = res.columns || [];
         dbMysqlSession.rows = res.rows || [];
         dbMysqlSession.row_count = res.row_count || 0;
+        dbMysqlSession.page = res.page || 1;
+        dbMysqlSession.page_size = res.page_size || p.page_size;
+        dbMysqlSession.total = res.total || 0;
+        dbMysqlSession.total_pages = res.total_pages || 1;
+        dbMysqlSession.count_ok = !!res.count_ok;
       }
       rerenderDatabases();
     }, function (err) {
@@ -1981,9 +2020,15 @@
     if (e.target.closest('button[data-db-sql-disconnect]')) {
       dbMysqlSession = {
         connected: false, version: '', databases: [], database: '',
-        tables: [], table: '', columns: [], rows: [], row_count: 0, error: ''
+        tables: [], table: '', columns: [], rows: [], row_count: 0,
+        page: 1, page_size: 50, total: 0, total_pages: 1, count_ok: false, error: ''
       };
       rerenderDatabases();
+      return;
+    }
+    var dbPageBtn = e.target.closest('button[data-db-page]');
+    if (dbPageBtn && !dbPageBtn.disabled) {
+      loadMysqlRows(dbMysqlSession.table, parseInt(dbPageBtn.getAttribute('data-db-page'), 10) || 1);
       return;
     }
     var dbSqlConnect = e.target.closest('button[data-db-sql-connect]');
@@ -2006,6 +2051,11 @@
         dbMysqlSession.columns = res.columns || [];
         dbMysqlSession.rows = res.rows || [];
         dbMysqlSession.row_count = res.row_count || 0;
+        dbMysqlSession.page = res.page || 1;
+        dbMysqlSession.page_size = res.page_size || dbMysqlSession.page_size;
+        dbMysqlSession.total = res.total || 0;
+        dbMysqlSession.total_pages = res.total_pages || 1;
+        dbMysqlSession.count_ok = !!res.count_ok;
         dbMysqlSession.error = res.error || '';
         dbSqlConn.mysql.database = dbMysqlSession.database;
         showToast(t('db.sql_connected', {v: dbMysqlSession.version}), 'ok');
