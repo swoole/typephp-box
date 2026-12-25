@@ -1,7 +1,10 @@
 #include <phpx.h>
 #include "flyenv_bridge.h"
 
+#include <atomic>
 #include <chrono>
+#include <filesystem>
+#include <set>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +17,8 @@ static std::string g_dispatcher;
 static bool g_selftest = false;
 static webview_t *g_webview = NULL;
 static std::string g_event_handler;
+static std::atomic<bool> g_job_watcher_stop{false};
+static std::thread g_job_watcher;
 
 static void typephp_dispatch_message(const char *request_json, void *userdata) {
     static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
@@ -72,29 +77,28 @@ static Int typephp_headless_selftest() {
     if (end != std::string::npos) {
         jobs = jobs.substr(0, end);
     }
-    std::string comma = ",";
-    size_t sep = jobs.find(comma);
-    std::string ids[2] = {
-        sep == std::string::npos ? jobs : jobs.substr(0, sep),
-        sep == std::string::npos ? "" : jobs.substr(sep + 1)
-    };
-    for (int i = 0; i < 2; i++) {
-        if (ids[i].empty()) {
-            continue;
-        }
-        std::string req = "{\"id\":90,\"cmd\":\"async_job_status\",\"payload\":{\"job_id\":\""
-            + ids[i] + "\"}}";
-        std::string last;
-        for (int n = 0; n < 200; n++) {
-            last = typephp_call_dispatch(req);
-            if (last.find("\"state\":\"done\"") != std::string::npos
-                || last.find("\"state\":\"failed\"") != std::string::npos) {
-                break;
+    size_t posId = 0;
+    while (posId <= jobs.size()) {
+        size_t sep = jobs.find(',', posId);
+        std::string id = jobs.substr(posId, sep == std::string::npos
+            ? std::string::npos : sep - posId);
+        if (!id.empty()) {
+            std::string req = "{\"id\":90,\"cmd\":\"async_job_status\",\"payload\":{\"job_id\":\""
+                + id + "\"}}";
+            std::string last;
+            for (int n = 0; n < 200; n++) {
+                last = typephp_call_dispatch(req);
+                if (last.find("\"state\":\"done\"") != std::string::npos
+                    || last.find("\"state\":\"failed\"") != std::string::npos) {
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            printf("ASYNC_RESULT=%s\n", last.c_str());
+            fflush(stdout);
         }
-        printf("ASYNC_RESULT=%s\n", last.c_str());
-        fflush(stdout);
+        if (sep == std::string::npos) break;
+        posId = sep + 1;
     }
     return 1;
 }
@@ -128,6 +132,58 @@ static void typephp_on_tray_event(webview_t *w, const char *event_json,
     (void)userdata;
     if (event_json == NULL) return;
     webview_emit(w, "tray_event", event_json);
+}
+
+static std::string typephp_read_small_file(const std::string &path) {
+    FILE *fp = fopen(path.c_str(), "rb");
+    if (fp == NULL) return "";
+    char buf[1024];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+    buf[n] = '\0';
+    fclose(fp);
+    return std::string(buf, n);
+}
+
+static std::string typephp_json_string_field(const std::string &json,
+                                             const char *field) {
+    std::string key = std::string("\"") + field + "\":\"";
+    size_t start = json.find(key);
+    if (start == std::string::npos) return "";
+    start += key.size();
+    size_t end = json.find('"', start);
+    if (end == std::string::npos) return "";
+    return json.substr(start, end - start);
+}
+
+/** Watch detached worker .done markers and push async_job_done to the UI.
+ *  The PHP runtime is single-threaded, so this thread only reads files and
+ *  calls webview_emit(); the frontend fetches parsed results over IPC. */
+static void typephp_job_watcher_loop(webview_t *w, const std::string &dir) {
+    std::set<std::string> seen;
+    const std::string suffix = ".done";
+    while (!g_job_watcher_stop.load()) {
+        std::error_code ec;
+        if (std::filesystem::is_directory(dir, ec)) {
+            for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+                if (g_job_watcher_stop.load()) break;
+                std::string name = entry.path().filename().string();
+                if (name.size() <= suffix.size()
+                    || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) {
+                    continue;
+                }
+                std::string id = name.substr(0, name.size() - suffix.size());
+                std::string state = typephp_read_small_file(dir + "/" + id + ".state");
+                if (state.empty() || !seen.insert(id).second) continue;
+                std::string kind = typephp_json_string_field(state, "kind");
+                std::string payload = "{\"job_id\":\"" + id
+                    + "\",\"kind\":\"" + kind + "\"}";
+                webview_emit(w, "async_job_done", payload.c_str());
+            }
+        }
+        for (int i = 0; i < 20 && !g_job_watcher_stop.load(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        }
+    }
 }
 
 static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
@@ -248,7 +304,18 @@ Int php_webview_open(String title, String html, Int width, Int height,
     } else {
         webview_set_html(w, html.data());
     }
+    g_job_watcher_stop.store(false);
+    Variant jobDirVar = call(getFunction(String("typephp_async_job_dir")), {});
+    String jobDirStr = jobDirVar.toString();
+    std::string jobDir(jobDirStr.data(), jobDirStr.length());
+    if (!jobDir.empty()) {
+        g_job_watcher = std::thread(typephp_job_watcher_loop, w, jobDir);
+    }
     webview_run(w);
+    g_job_watcher_stop.store(true);
+    if (g_job_watcher.joinable()) {
+        g_job_watcher.join();
+    }
     webview_destroy(w);
     g_webview = NULL;
     return 1;

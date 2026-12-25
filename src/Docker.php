@@ -1,17 +1,14 @@
 <?php
 
-/** Read Docker container and image inventory via the local CLI. */
-function typephp_cmd_docker(array $payload): array
+/** Parse version/ps/images output shared by sync and async Docker inventory. */
+function typephp_parse_docker_inventory(string $versionOut, string $psOut,
+                                        string $imagesOut, string $bin): array
 {
-    $cached = typephp_cache_get('docker', typephp_cache_force($payload) ? -1 : 10);
-    if (count($cached) > 0) {
-        return $cached;
-    }
-    $bin = typephp_cmd_available('docker');
+    $version = trim($versionOut);
     $result = [
         'available' => $bin !== '',
         'binary' => $bin,
-        'version' => '',
+        'version' => $version,
         'socket' => typephp_is_windows()
             ? ((string)getenv('DOCKER_HOST') !== ''
                 ? (string)getenv('DOCKER_HOST') : 'npipe:////./pipe/docker_engine')
@@ -22,22 +19,10 @@ function typephp_cmd_docker(array $payload): array
         'images' => [],
         'error' => '',
     ];
-    if ($bin === '') {
-        typephp_cache_set('docker', $result);
-        return $result;
-    }
-    $version = trim((string)shell_exec(
-        typephp_timeout_cmd('5s', escapeshellarg($bin) . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1')
-    ));
-    $result['version'] = $version;
     if (strpos(strtolower($version), 'permission denied') !== false) {
         $result['error'] = 'docker daemon access denied (check docker group membership)';
     }
-    $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
-    $ps = (string)shell_exec(
-        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1')
-    );
-    foreach (explode("\n", $ps) as $line) {
+    foreach (explode("\n", $psOut) as $line) {
         $cols = explode("\t", trim((string)$line));
         if (count($cols) < 5 || $cols[0] === '') {
             continue;
@@ -51,11 +36,7 @@ function typephp_cmd_docker(array $payload): array
             'ports' => isset($cols[5]) ? trim($cols[5]) : '',
         ];
     }
-    $imagesFormat = '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}';
-    $images = (string)shell_exec(
-        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1')
-    );
-    foreach (explode("\n", $images) as $line) {
+    foreach (explode("\n", $imagesOut) as $line) {
         $cols = explode("\t", trim((string)$line));
         if (count($cols) < 4 || $cols[2] === '') {
             continue;
@@ -67,6 +48,34 @@ function typephp_cmd_docker(array $payload): array
             'size' => trim($cols[3]),
         ];
     }
+    return $result;
+}
+
+/** Read Docker container and image inventory via the local CLI. */
+function typephp_cmd_docker(array $payload): array
+{
+    $cached = typephp_cache_get('docker', typephp_cache_force($payload) ? -1 : 10);
+    if (count($cached) > 0) {
+        return $cached;
+    }
+    $bin = typephp_cmd_available('docker');
+    if ($bin === '') {
+        $result = typephp_parse_docker_inventory('', '', '', '');
+        typephp_cache_set('docker', $result);
+        return $result;
+    }
+    $version = (string)shell_exec(
+        typephp_timeout_cmd('5s', escapeshellarg($bin) . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1')
+    );
+    $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
+    $ps = (string)shell_exec(
+        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1')
+    );
+    $imagesFormat = '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}';
+    $images = (string)shell_exec(
+        typephp_timeout_cmd('10s', escapeshellarg($bin) . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1')
+    );
+    $result = typephp_parse_docker_inventory($version, $ps, $images, $bin);
     typephp_cache_set('docker', $result);
     return $result;
 }

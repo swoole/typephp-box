@@ -429,6 +429,7 @@ function typephp_ipc_selftest(): string
         '{"id":37,"cmd":"clipboard_write","payload":{"text":""}}',
         '{"id":38,"cmd":"notify","payload":{"title":"TypePHP","message":"selftest"}}',
         '{"id":39,"cmd":"window_focus","payload":{}}',
+        '{"id":40,"cmd":"async_job_start","payload":{"kind":"docker_inventory","refresh":true}}',
     ];
     $ok = 0;
     $failed = 0;

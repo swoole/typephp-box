@@ -111,8 +111,10 @@
     'loading.desc': ['正在读取模块数据…', 'Reading module data…'],
     'loading.packages': ['正在读取软件包清单', 'Reading package inventory'],
     'loading.services': ['正在读取服务列表', 'Reading service list'],
-    'loading.bg_packages': ['正在后台读取包管理数据…（每 5 秒轮询状态）', 'Reading package data in the background… (polling every 5 seconds)'],
-    'loading.bg_services': ['正在后台读取服务列表…（每 5 秒轮询状态）', 'Reading service list in the background… (polling every 5 seconds)'],
+    'loading.docker': ['正在读取 Docker 容器与镜像', 'Reading Docker containers and images'],
+    'loading.bg_packages': ['正在后台读取包管理数据…', 'Reading package data in the background…'],
+    'loading.bg_services': ['正在后台读取服务列表…', 'Reading service list in the background…'],
+    'loading.bg_docker': ['正在后台读取 Docker 容器与镜像…', 'Reading Docker containers and images in the background…'],
     'loading.hint': ['数据较多，后台读取完成后会自动刷新列表', 'Large dataset; the list refreshes automatically when the background read completes'],
     'loading.failed': ['加载失败', 'Loading failed'],
     'loading.retry': ['重新加载', 'Reload'],
@@ -489,8 +491,9 @@
     });
   }
 
-  // Slow inventory reads run in a detached background shell job. The UI thread
-  // polls job status every 5 seconds and clears the timer on done / failure.
+  // Slow inventory reads run in a detached background shell job. A native
+  // watcher pushes async_job_done when the worker writes its done marker;
+  // a 5-second poll remains as a fallback if that event is missed.
   var asyncPolls = {};
 
   function renderLoadingState(title, message, options) {
@@ -519,6 +522,7 @@
   function asyncInventoryTitle(kind) {
     if (kind === 'package_inventory') return t('loading.packages');
     if (kind === 'service_inventory') return t('loading.services');
+    if (kind === 'docker_inventory') return t('loading.docker');
     return t('loading.title');
   }
 
@@ -528,17 +532,51 @@
     delete asyncPolls[key];
   }
 
-  function startAsyncInventory(key, kind, message, onResult, force) {
+  function startAsyncInventory(key, kind, message, onResult, force, retryCmd) {
     stopAsyncPoll(key);
-    var poll = {seq: (asyncPolls[key] ? asyncPolls[key].seq : 0) + 1, timer: null, errors: 0};
+    var poll = {jobId: '', timer: null, errors: 0, pending: false, onDone: null};
     asyncPolls[key] = poll;
     var alive = function () {
       return current === key && asyncPolls[key] === poll;
     };
-    var retryCmd = kind === 'package_inventory' ? 'apt' : 'systemd';
+    var finish = function () {
+      if (poll.timer) clearInterval(poll.timer);
+      poll.timer = null;
+      if (asyncPolls[key] === poll) delete asyncPolls[key];
+    };
     var showError = function (text) {
       refreshSpin(false);
-      panel.innerHTML = renderLoadingState(t('loading.bg_failed'), text, {error: true, retryCmd: retryCmd});
+      panel.innerHTML = renderLoadingState(t('loading.bg_failed'), text, {
+        error: true, retryCmd: retryCmd || (kind === 'package_inventory' ? 'apt'
+          : kind === 'service_inventory' ? 'systemd'
+          : kind === 'docker_inventory' ? 'docker' : key)
+      });
+    };
+    var handleStatus = function (st) {
+      if (!alive()) { finish(); return; }
+      if (st.state === 'done') {
+        finish();
+        onResult(st.result);
+      } else if (st.state === 'failed') {
+        finish();
+        showError(t('loading.bg_failed_msg', {msg: st.error || 'unknown error'}));
+      }
+    };
+    var tick = function () {
+      if (!alive()) { finish(); return; }
+      if (poll.pending) return;
+      poll.pending = true;
+      invoke('async_job_status', {job_id: poll.jobId}).then(function (st) {
+        poll.pending = false;
+        handleStatus(st);
+      }, function (err) {
+        poll.pending = false;
+        poll.errors++;
+        if (poll.errors >= 3) {
+          finish();
+          showError(t('loading.bg_poll_msg', {msg: err.message}));
+        }
+      });
     };
     panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), message, {
       hint: t('loading.hint')
@@ -548,43 +586,32 @@
     invoke('async_job_start', req).then(function (started) {
       if (!alive()) return;
       if (started.state === 'done') {
+        finish();
         onResult(started.result);
         return;
       }
       if (started.state === 'failed') {
+        finish();
         showError(t('loading.bg_failed_msg', {msg: started.error || 'unknown error'}));
         return;
       }
-      var jobId = started.job_id;
-      var tick = function () {
-        if (!alive()) {
-          clearInterval(poll.timer);
-          delete asyncPolls[key];
-          return;
-        }
-        invoke('async_job_status', {job_id: jobId}).then(function (st) {
-          if (!alive()) return;
-          if (st.state === 'done') {
-            clearInterval(poll.timer);
-            delete asyncPolls[key];
-            onResult(st.result);
-          } else if (st.state === 'failed') {
-            clearInterval(poll.timer);
-            delete asyncPolls[key];
-            showError(t('loading.bg_failed_msg', {msg: st.error || 'unknown error'}));
-          }
-        }, function (err) {
-          poll.errors++;
-          if (poll.errors >= 3) {
-            clearInterval(poll.timer);
-            delete asyncPolls[key];
-            showError(t('loading.bg_poll_msg', {msg: err.message}));
-          }
-        });
-      };
+      poll.jobId = started.job_id;
+      poll.onDone = tick;
       poll.timer = setInterval(tick, 5000);
     }, function (err) {
       if (alive()) showError(t('loading.bg_start_msg', {msg: err.message}));
+    });
+  }
+
+  if (window.typephp && window.typephp.on) {
+    window.typephp.on('async_job_done', function (ev) {
+      if (!ev || !ev.job_id) return;
+      Object.keys(asyncPolls).forEach(function (key) {
+        var poll = asyncPolls[key];
+        if (poll && poll.jobId === ev.job_id && typeof poll.onDone === 'function') {
+          poll.onDone();
+        }
+      });
     });
   }
 
@@ -1329,7 +1356,7 @@
   function load(cmd, force) {
     current = cmd;
     refreshSpin(true);
-    if (cmd !== 'apt' && cmd !== 'systemd') stopAsyncPoll(cmd);
+    if (cmd !== 'apt' && cmd !== 'systemd' && cmd !== 'docker') stopAsyncPoll(cmd);
     if (cmd === 'apt') {
       startAsyncInventory('apt', 'package_inventory',
         t('loading.bg_packages'),
@@ -1340,6 +1367,12 @@
       startAsyncInventory('systemd', 'service_inventory',
         t('loading.bg_services'),
         function (data) { render(data); }, !!force);
+      return;
+    }
+    if (cmd === 'docker') {
+      startAsyncInventory('docker', 'docker_inventory',
+        t('loading.bg_docker'),
+        function (data) { render(data); }, !!force, 'docker');
       return;
     }
     var p = cmdPayload(cmd);

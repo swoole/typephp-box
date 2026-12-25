@@ -304,10 +304,13 @@ function typephp_timeout_cmd(string $duration, string $command): string
         if (!is_dir($dir)) {
             mkdir($dir, 0755, true);
         }
-        $cmdFile = $dir . '/flyenv-cmd.txt';
-        $outFile = $dir . '/flyenv-cmd.out';
-        $errFile = $dir . '/flyenv-cmd.err';
-        $psFile = $dir . '/flyenv-timeout.ps1';
+        // Per-command files let a detached worker queue several timed commands
+        // and avoid clobbering another invocation's command/output files.
+        $hash = substr(hash('sha256', $command), 0, 12);
+        $cmdFile = $dir . '/flyenv-cmd-' . $hash . '.txt';
+        $outFile = $dir . '/flyenv-cmd-' . $hash . '.out';
+        $errFile = $dir . '/flyenv-cmd-' . $hash . '.err';
+        $psFile = $dir . '/flyenv-timeout-' . $hash . '.ps1';
         file_put_contents($cmdFile, $command);
         $ps = '$ProgressPreference="SilentlyContinue";'
             . '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;'

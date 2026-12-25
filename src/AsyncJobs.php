@@ -27,7 +27,7 @@ function typephp_async_job_remove(string $id, string $dir): void
     if (!typephp_async_job_valid_id($id) || $dir === '') {
         return;
     }
-    foreach (['.state', '.done', '.out0', '.out1'] as $suffix) {
+    foreach (['.state', '.done', '.out0', '.out1', '.out2'] as $suffix) {
         $file = $dir . '/' . $id . $suffix;
         if (is_file($file)) {
             unlink($file);
@@ -65,12 +65,17 @@ function typephp_async_spawn(string $script): void
     shell_exec('/usr/bin/perl -MPOSIX=setsid -e ' . escapeshellarg($guard) . ' ' . escapeshellarg($script));
 }
 
-/** Assemble a PowerShell worker that writes two output files and a done marker. */
-function typephp_async_ps_worker(string $cmd0, string $cmd1, string $out0, string $out1, string $done): string
+/** Assemble a PowerShell worker that writes up to three output files and a done marker. */
+function typephp_async_ps_worker(string $cmd0, string $cmd1, string $out0,
+                                 string $out1, string $done, string $cmd2 = '',
+                                 string $out2 = ''): string
 {
-    return '& { ' . $cmd0 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out0) . ' -Encoding utf8; '
-        . '& { ' . $cmd1 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out1) . ' -Encoding utf8; '
-        . "'1' | Out-File -LiteralPath " . typephp_ps_quote($done) . ' -Encoding ascii';
+    $script = '& { ' . $cmd0 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out0) . ' -Encoding utf8; '
+        . '& { ' . $cmd1 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out1) . ' -Encoding utf8; ';
+    if ($cmd2 !== '' && $out2 !== '') {
+        $script .= '& { ' . $cmd2 . ' } | Out-File -LiteralPath ' . typephp_ps_quote($out2) . ' -Encoding utf8; ';
+    }
+    return $script . "'1' | Out-File -LiteralPath " . typephp_ps_quote($done) . ' -Encoding ascii';
 }
 
 /** Build the detached script for package inventory probes. */
@@ -133,16 +138,51 @@ function typephp_async_service_script(string $out0, string $out1, string $done):
     return ['script' => $script, 'bin' => $bin];
 }
 
+/** Build the detached script for Docker version / ps / images inventory. */
+function typephp_async_docker_script(string $out0, string $out1,
+                                     string $out2, string $done): array
+{
+    $bin = typephp_cmd_available('docker');
+    $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
+    $imagesFormat = '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}';
+    if ($bin === '') {
+        $empty = 'true';
+        if (typephp_is_windows()) {
+            return ['script' => typephp_async_ps_worker('', '', $out0, $out1, $done, '', $out2), 'bin' => ''];
+        }
+        return ['script' => $empty . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+            . $empty . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
+            . $empty . ' > ' . escapeshellarg($out2) . ' 2>/dev/null; '
+            . 'echo 1 > ' . escapeshellarg($done), 'bin' => ''];
+    }
+    $q = escapeshellarg($bin);
+    $cmd0 = typephp_timeout_cmd('5s', $q . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1');
+    $cmd1 = typephp_timeout_cmd('10s', $q . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1');
+    $cmd2 = typephp_timeout_cmd('10s', $q . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1');
+    if (typephp_is_windows()) {
+        return ['script' => typephp_async_ps_worker($cmd0, $cmd1, $out0, $out1, $done, $cmd2, $out2), 'bin' => $bin];
+    }
+    return ['script' => $cmd0 . ' > ' . escapeshellarg($out0) . ' 2>/dev/null; '
+        . $cmd1 . ' > ' . escapeshellarg($out1) . ' 2>/dev/null; '
+        . $cmd2 . ' > ' . escapeshellarg($out2) . ' 2>/dev/null; '
+        . 'echo 1 > ' . escapeshellarg($done), 'bin' => $bin];
+}
+
 /** Start a background inventory job; returns immediately with a job id.
  *  A warm cache returns state=done without spawning any process. */
 function typephp_async_job_start(array $payload): array
 {
     $kind = isset($payload['kind']) ? (string)$payload['kind'] : '';
-    if ($kind !== 'package_inventory' && $kind !== 'service_inventory') {
+    $cacheKeys = [
+        'package_inventory' => ['apt', 60],
+        'service_inventory' => ['systemd', 10],
+        'docker_inventory' => ['docker', 10],
+    ];
+    if (!isset($cacheKeys[$kind])) {
         return ['state' => 'failed', 'error' => 'unknown async job kind: ' . $kind];
     }
-    $cacheKey = $kind === 'package_inventory' ? 'apt' : 'systemd';
-    $ttl = $kind === 'package_inventory' ? 60 : 10;
+    $cacheKey = $cacheKeys[$kind][0];
+    $ttl = $cacheKeys[$kind][1];
     $force = typephp_cache_force($payload);
     if (!$force) {
         $cached = typephp_cache_get($cacheKey, $ttl);
@@ -181,10 +221,15 @@ function typephp_async_job_start(array $payload): array
     $id = (string)time() . '_' . uniqid();
     $out0 = $dir . '/' . $id . '.out0';
     $out1 = $dir . '/' . $id . '.out1';
+    $out2 = $dir . '/' . $id . '.out2';
     $done = $dir . '/' . $id . '.done';
-    $built = $kind === 'package_inventory'
-        ? typephp_async_package_script($out0, $out1, $done)
-        : typephp_async_service_script($out0, $out1, $done);
+    if ($kind === 'package_inventory') {
+        $built = typephp_async_package_script($out0, $out1, $done);
+    } else if ($kind === 'service_inventory') {
+        $built = typephp_async_service_script($out0, $out1, $done);
+    } else {
+        $built = typephp_async_docker_script($out0, $out1, $out2, $done);
+    }
     $meta = ['kind' => $kind, 'started' => time(), 'bin' => $built['bin']];
 
     file_put_contents($dir . '/' . $id . '.state', (string)json_encode($meta), LOCK_EX);
@@ -223,11 +268,16 @@ function typephp_async_job_status(array $payload): array
     $out1File = $dir . '/' . $id . '.out1';
     $out0 = is_file($out0File) ? (string)file_get_contents($out0File) : '';
     $out1 = is_file($out1File) ? (string)file_get_contents($out1File) : '';
+    $out2File = $dir . '/' . $id . '.out2';
+    $out2 = is_file($out2File) ? (string)file_get_contents($out2File) : '';
     if (strpos($out0, "\xEF\xBB\xBF") === 0) {
         $out0 = substr($out0, 3);
     }
     if (strpos($out1, "\xEF\xBB\xBF") === 0) {
         $out1 = substr($out1, 3);
+    }
+    if (strpos($out2, "\xEF\xBB\xBF") === 0) {
+        $out2 = substr($out2, 3);
     }
     $bin = ($meta['bin'] ?? '');
 
@@ -241,6 +291,9 @@ function typephp_async_job_status(array $payload): array
         $userOut = typephp_is_macos() ? $out0 : $out1;
         $result = typephp_build_systemd_result($out0, $userOut, $bin);
         typephp_cache_set('systemd', $result);
+    } else if ($kind === 'docker_inventory') {
+        $result = typephp_parse_docker_inventory($out0, $out1, $out2, $bin);
+        typephp_cache_set('docker', $result);
     } else {
         typephp_async_job_remove($id, $dir);
         return ['state' => 'failed', 'error' => 'unknown job kind'];

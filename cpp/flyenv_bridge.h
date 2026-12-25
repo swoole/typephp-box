@@ -22,7 +22,7 @@ extern "C" {
 #define FLYENV_BRIDGE_JS_IMPL(POST) \
     "(function(){" \
     "  if (window.typephp) return;" \
-    "  var seq = 0, pending = {}, listeners = {};" \
+    "  var seq = 0, pending = {}, listeners = {}, earlyEvents = {};" \
     "  function settle(id, ok, value) {" \
     "    var p = pending[id]; if (!p) return;" \
     "    delete pending[id];" \
@@ -54,7 +54,15 @@ extern "C" {
     "      });" \
     "    }," \
     "    on: function(event, cb) {" \
-    "      (listeners[event] = listeners[event] || []).push(cb);" \
+    "      var list = (listeners[event] = listeners[event] || []);" \
+    "      if (list.indexOf(cb) === -1) list.push(cb);" \
+    "      var queued = earlyEvents[event];" \
+    "      if (queued) {" \
+    "        delete earlyEvents[event];" \
+    "        for (var i = 0; i < queued.length; i++) {" \
+    "          try { cb(queued[i]); } catch (e) {}" \
+    "        }" \
+    "      }" \
     "      return function() { window.typephp.off(event, cb); };" \
     "    }," \
     "    off: function(event, cb) {" \
@@ -66,6 +74,11 @@ extern "C" {
     "    }," \
     "    _emit: function(event, payload) {" \
     "      var list = (listeners[event] || []).slice();" \
+    "      if (list.length === 0) {" \
+    "        var queued = (earlyEvents[event] = earlyEvents[event] || []);" \
+    "        if (queued.length < 32) queued.push(payload);" \
+    "        return;" \
+    "      }" \
     "      for (var i = 0; i < list.length; i++) {" \
     "        try { list[i](payload); } catch (e) {}" \
     "      }" \
