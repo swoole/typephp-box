@@ -1,5 +1,5 @@
 #include <phpx.h>
-#include "webview.h"
+#include "flyenv_bridge.h"
 
 #include <chrono>
 #include <stdio.h>
@@ -14,7 +14,6 @@ static std::string g_dispatcher;
 static bool g_selftest = false;
 static webview_t *g_webview = NULL;
 static std::string g_event_handler;
-static std::string g_csp;
 
 static void typephp_dispatch_message(const char *request_json, void *userdata) {
     static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
@@ -100,78 +99,6 @@ static Int typephp_headless_selftest() {
     return 1;
 }
 
-/* Shared helpers used by all three backends. */
-extern "C" {
-
-const char *typephp_webview_get_csp(void) {
-    return g_csp.empty() ? NULL : g_csp.c_str();
-}
-
-const char *typephp_webview_mime_for(const char *path) {
-    if (path == NULL) return "application/octet-stream";
-    std::string p(path);
-    size_t dot = p.rfind('.');
-    if (dot == std::string::npos) return "application/octet-stream";
-    std::string ext = p.substr(dot);
-    if (ext == ".html" || ext == ".htm") return "text/html; charset=utf-8";
-    if (ext == ".css") return "text/css; charset=utf-8";
-    if (ext == ".js" || ext == ".mjs") return "application/javascript; charset=utf-8";
-    if (ext == ".json") return "application/json; charset=utf-8";
-    if (ext == ".svg") return "image/svg+xml";
-    if (ext == ".png") return "image/png";
-    if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
-    if (ext == ".gif") return "image/gif";
-    if (ext == ".ico") return "image/x-icon";
-    if (ext == ".woff2") return "font/woff2";
-    if (ext == ".txt" || ext == ".log") return "text/plain; charset=utf-8";
-    return "application/octet-stream";
-}
-
-char *typephp_webview_inject_csp(const char *html, const char *csp) {
-    if (html == NULL) return NULL;
-    if (csp == NULL || csp[0] == '\0') return strdup(html);
-    std::string escaped;
-    for (const char *p = csp; *p != '\0'; ++p) {
-        if (*p == '"') escaped += "&quot;";
-        else escaped += *p;
-    }
-    std::string meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
-    meta += escaped;
-    meta += "\">";
-    std::string doc(html);
-    size_t pos = doc.find("<head");
-    size_t insert = std::string::npos;
-    if (pos != std::string::npos) {
-        size_t end = doc.find('>', pos);
-        if (end != std::string::npos) insert = end + 1;
-    }
-    if (insert == std::string::npos) {
-        pos = doc.find("<html");
-        if (pos != std::string::npos) {
-            size_t end = doc.find('>', pos);
-            if (end != std::string::npos) insert = end + 1;
-        }
-    }
-    if (insert == std::string::npos) insert = 0;
-    doc.insert(insert, meta);
-    return strdup(doc.c_str());
-}
-
-void webview_emit(webview_t *w, const char *event, const char *payload_json) {
-    if (w == NULL || event == NULL) return;
-    std::string js = "window.typephp._emit(\"";
-    for (const char *p = event; *p != '\0'; ++p) {
-        if (*p == '\\' || *p == '"') js += '\\';
-        js += *p;
-    }
-    js += "\",";
-    js += (payload_json != NULL ? payload_json : "null");
-    js += ");";
-    webview_eval(w, js.c_str());
-}
-
-} /* extern "C" */
-
 static int typephp_on_window_event(webview_t *w, int type,
                                    const char *detail_json, void *userdata) {
     (void)w;
@@ -223,7 +150,7 @@ static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
     memcpy(copy, bytes.data(), len);
     *out_bytes = copy;
     *out_len = len;
-    *out_mime = strdup(typephp_webview_mime_for(path));
+    *out_mime = strdup(webview_mime_for(path));
     return 1;
 }
 
@@ -261,6 +188,8 @@ Int php_webview_open(String title, String html, Int width, Int height,
     webview_set_asset_provider(w, typephp_asset_provider, NULL);
     webview_on_event(w, typephp_on_window_event, NULL);
     webview_on_tray_event(w, typephp_on_tray_event, NULL);
+    webview_set_init_script(w, FLYENV_BRIDGE_JS);
+    webview_bind(w, FLYENV_IPC_HANDLER, typephp_dispatch_message, w);
     const char *envCsp = getenv("TYPEPHP_WEBVIEW_CSP");
     if (envCsp != NULL && envCsp[0] != '\0') {
         webview_set_csp(w, envCsp);
@@ -319,7 +248,6 @@ Int php_webview_open(String title, String html, Int width, Int height,
     } else {
         webview_set_html(w, html.data());
     }
-    webview_bind(w, "typephp", typephp_dispatch_message, w);
     webview_run(w);
     webview_destroy(w);
     g_webview = NULL;
@@ -378,7 +306,6 @@ void php_webview_navigate(String url) {
 }
 
 void php_webview_set_csp(String csp) {
-    g_csp = std::string(csp.data(), csp.length());
     if (g_webview != NULL) {
         webview_set_csp(g_webview, csp.data());
     }

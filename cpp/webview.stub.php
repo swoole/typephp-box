@@ -1,6 +1,6 @@
 <?php
 
-/** Declarations implemented in cpp/webview_bridge.cc */
+/** Declarations implemented in cpp/flyenv_bridge.cc (app bridge over cpp/webview.h) */
 function webview_open(string $title, string $html, int $width, int $height, string $dispatcher): int {}
 function webview_emit(string $event, string $payload_json): void {}
 function webview_on_event(string $handler): void {}

@@ -6,7 +6,7 @@ function typephp_ipc_json(array $data): string
     return (string)json_encode(typephp_json_clean($data));
 }
 
-/** JSON IPC entry called from cpp/webview_bridge.cc (WebKitGTK message handler). */
+/** JSON IPC entry called from cpp/flyenv_bridge.cc (WebView message handler). */
 function typephp_dispatch(string $request_json): string
 {
     $req = json_decode($request_json, true);

@@ -14,9 +14,20 @@
 
 共同 C ABI 定义在 `cpp/webview.h:24-32`，仅 9 个函数：`webview_create`、`webview_set_title`、`webview_set_size`、`webview_set_html`、`webview_bind`、`webview_eval`、`webview_run`、`webview_quit`、`webview_destroy`。
 
-IPC 模型（`cpp/webview.h:39-68`、`cpp/webview_bridge.cc:16-47`）：前端 `window.typephp.invoke(cmd, payload)` 通过 WebView 的 message handler 发送 JSON，C++ 在 **UI 线程同步调用** PHP `typephp_dispatch(string)`，再把响应 JSON 通过 `webview_eval("window.typephp._resolve(...)")` 返回 Promise。PHP 与 WebView 同进程同线程，PHP 阻塞即界面停止渲染。
+IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.typephp.invoke(cmd, payload)` 通过 WebView 的 message handler 发送 JSON，C++ 在 **UI 线程同步调用** PHP `typephp_dispatch(string)`，再把响应 JSON 通过 `webview_eval("window.typephp._resolve(...)")` 返回 Promise。PHP 与 WebView 同进程同线程，PHP 阻塞即界面停止渲染。
 
 当前慢任务的应对方式是「detached 后台 shell 作业 + JS 每 5 秒轮询」（`src/AsyncJobs.php`、`ui/app.js`），没有后端主动事件通道。
+
+### 1.1 基础库与应用层的分层边界
+
+`cpp/` 下的 C/C++ 代码已拆为两部分，避免应用逻辑混入可复用的桌面基础库：
+
+| 层次 | 文件 | 职责 | 依赖 |
+|---|---|---|---|
+| 基础库 | `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/linux/`、`cpp/macos/`、`cpp/windows/` | 纯通用 WebView C ABI：窗口生命周期、窗口事件与控制、原生对话框、自定义协议资源 provider、CSP 注入、托盘/剪贴板/通知、通用 DOM `webview:event` 事件通道；通用辅助 `webview_mime_for()`、`webview_inject_csp()`、`webview_parse_tray_menu()` | 仅平台系统库，不依赖 PHP 或 FlyEnv |
+| 应用层 | `cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php`、`src/` | FlyEnv 的 `window.typephp` JSON IPC 协议桥、CSP 策略、内嵌资源 scope、事件转发、headless 自检与 PHP 绑定 | 通过 `webview_bind()`、`webview_set_init_script()`、`webview_set_asset_provider()`、`webview_set_csp()` 使用基础库 |
+
+后端通过 `webview_set_init_script()` 注入宿主脚本、通过 `webview_emit()` 派发通用 `webview:event` DOM CustomEvent；应用层 JS 桥负责把它路由到 `window.typephp.on()`。基础库仅保留 `typephp://asset/` 资源协议约定，不出现 `window.typephp`、PHP 绑定或任何 `typephp_*` 应用符号。
 
 ## 2. 与 Tauri 的能力差距
 
@@ -66,7 +77,7 @@ IPC 模型（`cpp/webview.h:39-68`、`cpp/webview_bridge.cc:16-47`）：前端 `
 
 - C API：`webview_tray_set_icon(w, icon_data, icon_len)`、`webview_tray_set_tooltip`、`webview_tray_set_menu`、`webview_tray_show`、`webview_tray_hide`、`webview_on_tray_event`。
 - 图标直接来自 `embedded-files` 内存字节（Windows `ui/assets/tray.ico`，Linux/macOS `ui/assets/logo.png`），不写回磁盘。
-- 菜单 JSON：`[{"id":"show","label":"Show Window"},{"id":"quit","label":"Quit"}]`，最多 16 项，由 `cpp/webview.h` 的 `typephp_parse_tray_menu()` 统一解析。
+- 菜单 JSON：`[{"id":"show","label":"Show Window"},{"id":"quit","label":"Quit"}]`，最多 16 项，由 `cpp/webview.h` 的 `webview_parse_tray_menu()` 统一解析。
 - 三端实现：Linux `GtkStatusIcon` + `GtkMenu`（GdkPixbufLoader 从 PNG 字节构造图标）、macOS `NSStatusItem` + `NSMenu`（`NSImage initWithData:`）、Windows `Shell_NotifyIconW` + `CreatePopupMenu`（`CreateIconFromResourceEx` 直接从 ICO 字节构造 HICON）。
 - 事件以 `tray_event` 推送到前端：`{"event":"click"}` / `double_click` / `right_click` / `{"event":"menu","id":"..."}`；IPC 命令 `tray_set`、`tray_show`、`tray_hide`、`window_focus`。
 
@@ -88,7 +99,7 @@ IPC 模型（`cpp/webview.h:39-68`、`cpp/webview_bridge.cc:16-47`）：前端 `
 
 ## 6. 实现状态（2026-12-25）
 
-第一期四项 + 第二期三项已落地到 `cpp/webview.h`、`cpp/webview_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
+第一期四项 + 第二期三项已落地到 `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
 
 - 事件通道：`webview_emit`、`webview_on_event`、`webview_eval` 线程安全派发；JS 桥新增 `on/off/_emit` 与 `invoke(..., {timeout, signal})`；PHP 侧 `typephp_webview_on_event()` 把窗口事件推给前端 `window_event`。
 - 窗口控制：`webview_close`、`webview_set_position`、`webview_center`、`webview_maximize`、`webview_minimize`、`webview_fullscreen`、`webview_focus`；`close_requested` 回调返回 0 可阻止关闭。
