@@ -88,6 +88,9 @@
     'common.load': ['Load', 'Load'],
     'toast.saved': ['配置已保存', 'Configuration saved'],
     'toast.ext_updated': ['扩展状态已更新', 'Extension state updated'],
+    'tray.show': ['显示窗口', 'Show Window'],
+    'tray.quit': ['退出', 'Quit'],
+    'tray.tooltip': ['TypePHP FlyEnv', 'TypePHP FlyEnv'],
     'empty.no_runtime': ['没有匹配的语言运行时', 'No matching language runtimes'],
     'empty.no_php': ['没有匹配的 PHP 安装', 'No matching PHP installations'],
     'empty.no_ext': ['没有匹配的扩展', 'No matching extensions'],
@@ -332,6 +335,15 @@
         if (window.typephp && window.typephp.invoke) {
           window.typephp.invoke('lang_set', {lang: lang}).catch(function () {});
         }
+        if (window.typephp && window.typephp.tray) {
+          window.typephp.tray.set({
+            tooltip: t('tray.tooltip'),
+            menu: [
+              {id: 'show', label: t('tray.show')},
+              {id: 'quit', label: t('tray.quit')}
+            ]
+          }).catch(function () {});
+        }
       } catch (e) {}
     }
   }
@@ -450,7 +462,31 @@
       message: function (opts) { return waitDialog('dialog_message', opts); },
       confirm: function (opts) { return waitDialog('dialog_confirm', opts); }
     };
+    window.typephp.tray = {
+      set: function (opts) { return invoke('tray_set', opts || {}); },
+      show: function () { return invoke('tray_show', {}); },
+      hide: function () { return invoke('tray_hide', {}); },
+      on: function (cb) { return window.typephp.on('tray_event', cb); }
+    };
+    window.typephp.clipboard = {
+      read: function () {
+        return invoke('clipboard_read', {}).then(function (res) { return res.text || ''; });
+      },
+      write: function (text) { return invoke('clipboard_write', {text: text}); }
+    };
+    window.typephp.notify = function (title, message) {
+      return invoke('notify', {title: title, message: message});
+    };
     window.typephp.on('window_event', function () {});
+    window.typephp.on('tray_event', function (ev) {
+      if (!ev || !ev.event) return;
+      if (ev.event === 'click' || ev.event === 'double_click') {
+        invoke('window_focus', {}).catch(function () {});
+      } else if (ev.event === 'menu') {
+        if (ev.id === 'quit') invoke('window_close', {force: true}).catch(function () {});
+        else if (ev.id === 'show') invoke('window_focus', {}).catch(function () {});
+      }
+    });
   }
 
   // Slow inventory reads run in a detached background shell job. The UI thread
@@ -1853,5 +1889,14 @@
     invoke('app_info', {}).then(function (data) { overviewCache = data; }, function () {});
     // Warm static caches in a detached child after the window is visible.
     invoke('warmup_start', {}).catch(function () {});
+    if (window.typephp && window.typephp.tray) {
+      window.typephp.tray.set({
+        tooltip: t('tray.tooltip'),
+        menu: [
+          {id: 'show', label: t('tray.show')},
+          {id: 'quit', label: t('tray.quit')}
+        ]
+      }).catch(function () {});
+    }
   });
 })();

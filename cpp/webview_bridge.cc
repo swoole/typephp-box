@@ -196,6 +196,13 @@ static void typephp_on_dialog_result(webview_t *w, const char *result_json,
     webview_emit(w, "dialog_result", result_json);
 }
 
+static void typephp_on_tray_event(webview_t *w, const char *event_json,
+                                  void *userdata) {
+    (void)userdata;
+    if (event_json == NULL) return;
+    webview_emit(w, "tray_event", event_json);
+}
+
 static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
                                   size_t *out_len, char **out_mime, void *userdata) {
     (void)userdata;
@@ -253,6 +260,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
     webview_set_size(w, static_cast<int>(width), static_cast<int>(height), 1);
     webview_set_asset_provider(w, typephp_asset_provider, NULL);
     webview_on_event(w, typephp_on_window_event, NULL);
+    webview_on_tray_event(w, typephp_on_tray_event, NULL);
     const char *envCsp = getenv("TYPEPHP_WEBVIEW_CSP");
     if (envCsp != NULL && envCsp[0] != '\0') {
         webview_set_csp(w, envCsp);
@@ -373,5 +381,65 @@ void php_webview_set_csp(String csp) {
     g_csp = std::string(csp.data(), csp.length());
     if (g_webview != NULL) {
         webview_set_csp(g_webview, csp.data());
+    }
+}
+
+void php_webview_focus() {
+    if (g_webview != NULL) {
+        webview_focus(g_webview);
+    }
+}
+
+void php_webview_tray_set_icon(String icon_data) {
+    if (g_webview != NULL) {
+        webview_tray_set_icon(g_webview,
+            reinterpret_cast<const unsigned char *>(icon_data.data()),
+            icon_data.length());
+    }
+}
+
+void php_webview_tray_set_tooltip(String tooltip) {
+    if (g_webview != NULL) {
+        webview_tray_set_tooltip(g_webview, tooltip.data());
+    }
+}
+
+void php_webview_tray_set_menu(String items_json) {
+    if (g_webview != NULL) {
+        webview_tray_set_menu(g_webview, items_json.data());
+    }
+}
+
+void php_webview_tray_show() {
+    if (g_webview != NULL) {
+        webview_tray_show(g_webview);
+    }
+}
+
+void php_webview_tray_hide() {
+    if (g_webview != NULL) {
+        webview_tray_hide(g_webview);
+    }
+}
+
+String php_webview_clipboard_read() {
+    char *text = NULL;
+    if (g_webview == NULL || !webview_clipboard_read(g_webview, &text) || text == NULL) {
+        return String("");
+    }
+    String result(text);
+    free(text);
+    return result;
+}
+
+void php_webview_clipboard_write(String text) {
+    if (g_webview != NULL) {
+        webview_clipboard_write(g_webview, text.data());
+    }
+}
+
+void php_webview_notify(String title, String message) {
+    if (g_webview != NULL) {
+        webview_notify(g_webview, title.data(), message.data());
     }
 }

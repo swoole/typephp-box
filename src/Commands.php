@@ -422,6 +422,13 @@ function typephp_ipc_selftest(): string
         '{"id":30,"cmd":"db_sqlite_inspect","payload":{"path":"/tmp/nope;rm -rf /"}}',
         '{"id":31,"cmd":"async_job_start","payload":{"kind":"package_inventory","refresh":true}}',
         '{"id":32,"cmd":"async_job_start","payload":{"kind":"service_inventory","refresh":true}}',
+        '{"id":33,"cmd":"tray_set","payload":{"tooltip":"TypePHP FlyEnv","menu":[{"id":"show","label":"Show"},{"id":"quit","label":"Quit"}]}}',
+        '{"id":34,"cmd":"tray_show","payload":{}}',
+        '{"id":35,"cmd":"tray_hide","payload":{}}',
+        '{"id":36,"cmd":"clipboard_read","payload":{}}',
+        '{"id":37,"cmd":"clipboard_write","payload":{"text":""}}',
+        '{"id":38,"cmd":"notify","payload":{"title":"TypePHP","message":"selftest"}}',
+        '{"id":39,"cmd":"window_focus","payload":{}}',
     ];
     $ok = 0;
     $failed = 0;
@@ -443,7 +450,7 @@ function typephp_ipc_selftest(): string
     }
     $assetCss = strlen(typephp_asset_read('ui/style.css'));
     $assetLogo = strlen(typephp_asset_read('ui/assets/logo.png'));
-    $assetOk = $assetCss > 0 && $assetLogo > 0
+    $assetOk = $assetCss > 0 && $assetLogo > 0 && strlen(typephp_tray_icon_bytes()) > 0
         && typephp_asset_read('../src/main.php') === ''
         && !typephp_origin_allowed('https://evil.example')
         && !typephp_command_allowed('evil_cmd');

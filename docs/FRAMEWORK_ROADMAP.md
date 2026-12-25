@@ -25,10 +25,10 @@ IPC 模型（`cpp/webview.h:39-68`、`cpp/webview_bridge.cc:16-47`）：前端 `
 | 异步后端与事件推送 | Rust 线程池 + `invoke` 异步 + `AppHandle::emit` | UI 线程同步 IPC，靠轮询绕过 |
 | 窗口管理 | 多窗口、位置/尺寸/最大化/全屏/图标/显示器、窗口事件 | 仅初始尺寸与 `resizable`，单窗口 |
 | 原生对话框 | `dialog` 插件（open/save/message/ask） | 无 |
-| 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 无（macOS 仅有最简 Quit 菜单） |
-| 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | 全量 HTML 内联（含 60 个 SVG data URI），无 URL 导航与 CSP |
-| 安全模型 | capabilities + allowlist + scope + origin 校验 | 前端可 invoke 所有已注册命令，由各命令自行防注入 |
-| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 无 |
+| 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 系统托盘 + 原生托盘菜单（无全局快捷键；macOS 另有最简 Quit 菜单） |
+| 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | `typephp://asset/` + CSP + 受白名单约束的导航 |
+| 安全模型 | capabilities + allowlist + scope + origin 校验 | 命令白名单 + origin 校验 + 资源 scope + 各命令防注入 |
+| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知（打印/拖拽/深度链接/单实例未做） |
 | 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | 无；三端手动构建拷贝 exe，后台子进程未跟踪回收 |
 
 ## 3. 第一期最小补齐集（4 项）
@@ -60,25 +60,49 @@ IPC 模型（`cpp/webview.h:39-68`、`cpp/webview_bridge.cc:16-47`）：前端 `
 - CSP：在 `webview_set_html` 注入 `<meta http-equiv="Content-Security-Policy">`，限制默认源与外连。
 - 命令白名单与 origin 校验：JS 桥随请求携带 `origin`，IPC 分发前校验命令白名单（由 `Router.php` 的枚举集合生成）与合法 origin。
 
-## 4. 后续梯队（本期不做）
+## 4. 第二期：托盘、剪贴板与系统通知
 
-原生菜单与托盘、全局快捷键、剪贴板/通知/打印/拖拽、深度链接与单实例锁、应用生命周期与后台作业回收、安装器/签名/自动更新器、dev server 与热重载。
+### 4.1 系统托盘与原生托盘菜单
 
-## 5. 实现状态（2026-12-25）
+- C API：`webview_tray_set_icon(w, icon_data, icon_len)`、`webview_tray_set_tooltip`、`webview_tray_set_menu`、`webview_tray_show`、`webview_tray_hide`、`webview_on_tray_event`。
+- 图标直接来自 `embedded-files` 内存字节（Windows `ui/assets/tray.ico`，Linux/macOS `ui/assets/logo.png`），不写回磁盘。
+- 菜单 JSON：`[{"id":"show","label":"Show Window"},{"id":"quit","label":"Quit"}]`，最多 16 项，由 `cpp/webview.h` 的 `typephp_parse_tray_menu()` 统一解析。
+- 三端实现：Linux `GtkStatusIcon` + `GtkMenu`（GdkPixbufLoader 从 PNG 字节构造图标）、macOS `NSStatusItem` + `NSMenu`（`NSImage initWithData:`）、Windows `Shell_NotifyIconW` + `CreatePopupMenu`（`CreateIconFromResourceEx` 直接从 ICO 字节构造 HICON）。
+- 事件以 `tray_event` 推送到前端：`{"event":"click"}` / `double_click` / `right_click` / `{"event":"menu","id":"..."}`；IPC 命令 `tray_set`、`tray_show`、`tray_hide`、`window_focus`。
 
-四项已落地到 `cpp/webview.h`、`cpp/webview_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
+### 4.2 剪贴板
+
+- C API：`webview_clipboard_read(w, &out_text)`（malloc UTF-8，调用方释放）、`webview_clipboard_write(w, text)`。
+- 三端实现：GTK `GtkClipboard`、AppKit `NSPasteboard`、Win32 `CF_UNICODETEXT` + `OpenClipboard`/`SetClipboardData`。
+- IPC 命令 `clipboard_read`、`clipboard_write`，前端封装 `window.typephp.clipboard.read()/write()`。
+
+### 4.3 系统通知
+
+- C API：`webview_notify(w, title, message)`。
+- 三端实现：Linux `notify-send`（`g_spawn_async` argv 数组调用，不经 shell）、macOS `NSUserNotification`、Windows `NOTIFYICONDATAW` 的 `NIF_INFO` 气球提示。
+- IPC 命令 `notify`，前端封装 `window.typephp.notify(title, message)`。
+
+## 5. 后续梯队（本期不做）
+
+全局快捷键、打印/拖拽、深度链接与单实例锁、应用生命周期与后台作业回收、安装器/签名/自动更新器、dev server 与热重载。
+
+## 6. 实现状态（2026-12-25）
+
+第一期四项 + 第二期三项已落地到 `cpp/webview.h`、`cpp/webview_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
 
 - 事件通道：`webview_emit`、`webview_on_event`、`webview_eval` 线程安全派发；JS 桥新增 `on/off/_emit` 与 `invoke(..., {timeout, signal})`；PHP 侧 `typephp_webview_on_event()` 把窗口事件推给前端 `window_event`。
 - 窗口控制：`webview_close`、`webview_set_position`、`webview_center`、`webview_maximize`、`webview_minimize`、`webview_fullscreen`、`webview_focus`；`close_requested` 回调返回 0 可阻止关闭。
 - 原生对话框：`webview_dialog_open/save/message/confirm` 三端实现；C 回调推送 `dialog_result` 事件，前端 `window.typephp.dialog.*()` 返回 Promise；IPC 命令 `dialog_open/save/message/confirm`。
 - 资源与安全：`typephp://asset/<项目根相对路径>` 由三端 URI scheme handler 通过 `typephp_asset_read()` 读取内嵌归档（已用于 `ui/` 图标与资源）；`webview_set_csp()` 在 `webview_set_html()` 注入 CSP meta；`Router.php` 校验命令白名单与 origin；`window_navigate`、`window_close` 命令受白名单约束。
+- 托盘/剪贴板/通知：三端实现 `webview_tray_*`、`webview_clipboard_*`、`webview_notify`，C 回调经 `typephp_on_tray_event()` 推送 `tray_event`；前端 `window.typephp.tray/clipboard/notify` 封装，启动时自动创建托盘图标与「显示窗口 / 退出」菜单，语言切换时刷新菜单文案。
 
-## 6. 验收标准
+## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=32 failed=0 asset=ok`。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=39 failed=0 asset=ok`。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
 - `typephp://asset/ui/style.css` 能读取内嵌资源；CSP meta 出现在加载的 HTML 中；白名单外命令与非法 origin 被拒绝。
+- 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；剪贴板读写往返一致；通知在通知中心/气球提示可见。
 
-其中 headless 自检覆盖资源读取、路径穿越防护与命令/origin 白名单；事件推送、关闭拦截与原生对话框的交互行为需在各平台桌面 GUI 中人工确认。
+其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中人工确认。

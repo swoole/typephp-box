@@ -28,6 +28,13 @@ function typephp_asset_read(string $path): string
     return (string)file_get_contents($file);
 }
 
+/** Embedded tray icon bytes (ICO on Windows, PNG on Linux/macOS). */
+function typephp_tray_icon_bytes(): string
+{
+    $asset = typephp_is_windows() ? 'ui/assets/tray.ico' : 'ui/assets/logo.png';
+    return typephp_asset_read($asset);
+}
+
 /** Window event callback registered via webview_on_event(). */
 function typephp_webview_on_event(string $event_json): int
 {
@@ -55,7 +62,10 @@ function typephp_command_allowed(string $cmd): bool
     if ($cmd === 'theme_set' || $cmd === 'lang_set' || $cmd === 'warmup_start'
         || $cmd === 'selection_set' || $cmd === 'async_job_start' || $cmd === 'async_job_status'
         || $cmd === 'dialog_open' || $cmd === 'dialog_save' || $cmd === 'dialog_message'
-        || $cmd === 'dialog_confirm' || $cmd === 'window_close' || $cmd === 'window_navigate') {
+        || $cmd === 'dialog_confirm' || $cmd === 'window_close' || $cmd === 'window_navigate'
+        || $cmd === 'window_focus' || $cmd === 'tray_set' || $cmd === 'tray_show'
+        || $cmd === 'tray_hide' || $cmd === 'clipboard_read' || $cmd === 'clipboard_write'
+        || $cmd === 'notify') {
         return true;
     }
     if (SystemActionId::tryFrom($cmd) !== null) {

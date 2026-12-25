@@ -53,3 +53,4 @@ ld-flags:
   - -lglib-2.0
   - -lgobject-2.0
   - -lgio-2.0
+  - -lgdk_pixbuf-2.0

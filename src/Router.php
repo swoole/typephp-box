@@ -65,6 +65,54 @@ function typephp_dispatch(string $request_json): string
             webview_navigate($url);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
         }
+        if ($cmd === 'window_focus') {
+            webview_focus();
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
+        }
+        if ($cmd === 'tray_set') {
+            $menu = isset($payload['menu']) && is_array($payload['menu'])
+                ? $payload['menu'] : [];
+            if (count($menu) > 16) {
+                $menu = array_slice($menu, 0, 16);
+            }
+            $icon = typephp_tray_icon_bytes();
+            if ($icon !== '') {
+                webview_tray_set_icon($icon);
+            }
+            $tooltip = isset($payload['tooltip']) ? (string)$payload['tooltip'] : 'TypePHP FlyEnv';
+            webview_tray_set_tooltip($tooltip);
+            webview_tray_set_menu((string)json_encode($menu));
+            $show = !isset($payload['show']) || $payload['show'] !== false;
+            if ($show) {
+                webview_tray_show();
+            }
+            return typephp_ipc_json(['id' => $id, 'ok' => true,
+                'result' => ['ok' => true, 'icon_bytes' => strlen($icon), 'menu' => count($menu)]]);
+        }
+        if ($cmd === 'tray_show') {
+            webview_tray_show();
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
+        }
+        if ($cmd === 'tray_hide') {
+            webview_tray_hide();
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
+        }
+        if ($cmd === 'clipboard_read') {
+            return typephp_ipc_json(['id' => $id, 'ok' => true,
+                'result' => ['text' => webview_clipboard_read()]]);
+        }
+        if ($cmd === 'clipboard_write') {
+            $text = isset($payload['text']) ? (string)$payload['text'] : '';
+            webview_clipboard_write($text);
+            return typephp_ipc_json(['id' => $id, 'ok' => true,
+                'result' => ['ok' => true, 'bytes' => strlen($text)]]);
+        }
+        if ($cmd === 'notify') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $message = isset($payload['message']) ? (string)$payload['message'] : '';
+            webview_notify($title, $message);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['shown' => true]]);
+        }
         if ($cmd === 'theme_set') {
             $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
             $dir = typephp_home_dir() . '/.typephp';
