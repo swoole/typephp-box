@@ -119,6 +119,35 @@
   // polls job status every 5 seconds and clears the timer on done / failure.
   var asyncPolls = {};
 
+  function renderLoadingState(title, message, options) {
+    var opt = options || {};
+    var icon = opt.error
+      ? '<div class="async-icon-error">!</div>'
+      : '<div class="async-spinner"></div>';
+    var body = '<div class="async-desc">' + esc(message) + '</div>';
+    if (opt.error) {
+      if (opt.retryCmd) {
+        body += '<button class="mini-btn async-retry" data-cmd="' + esc(opt.retryCmd) + '">重新加载</button>';
+      }
+    } else {
+      if (opt.skeleton !== false) {
+        body += '<div class="async-skeleton"><span style="width:88%"></span>' +
+          '<span style="width:64%"></span><span style="width:76%"></span></div>';
+      }
+      if (opt.hint) {
+        body += '<div class="async-hint">' + esc(opt.hint) + '</div>';
+      }
+    }
+    return '<div class="async-state"><div class="async-card' + (opt.error ? ' is-error' : '') + '">' +
+      icon + '<div class="async-title">' + esc(title) + '</div>' + body + '</div></div>';
+  }
+
+  function asyncInventoryTitle(kind) {
+    if (kind === 'package_inventory') return '正在读取软件包清单';
+    if (kind === 'service_inventory') return '正在读取服务列表';
+    return '正在加载';
+  }
+
   function stopAsyncPoll(key) {
     var poll = asyncPolls[key];
     if (poll && poll.timer) clearInterval(poll.timer);
@@ -132,7 +161,13 @@
     var alive = function () {
       return current === key && asyncPolls[key] === poll;
     };
-    panel.textContent = message;
+    var retryCmd = kind === 'package_inventory' ? 'apt' : 'systemd';
+    var showError = function (text) {
+      panel.innerHTML = renderLoadingState('后台任务未完成', text, {error: true, retryCmd: retryCmd});
+    };
+    panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), message, {
+      hint: '数据较多，后台读取完成后会自动刷新列表'
+    });
     var req = {kind: kind};
     if (force) req.refresh = true;
     invoke('async_job_start', req).then(function (started) {
@@ -142,7 +177,7 @@
         return;
       }
       if (started.state === 'failed') {
-        panel.textContent = '后台任务失败: ' + (started.error || 'unknown error');
+        showError('后台任务失败: ' + (started.error || 'unknown error'));
         return;
       }
       var jobId = started.job_id;
@@ -161,20 +196,20 @@
           } else if (st.state === 'failed') {
             clearInterval(poll.timer);
             delete asyncPolls[key];
-            panel.textContent = '后台任务失败: ' + (st.error || 'unknown error');
+            showError('后台任务失败: ' + (st.error || 'unknown error'));
           }
         }, function (err) {
           poll.errors++;
           if (poll.errors >= 3) {
             clearInterval(poll.timer);
             delete asyncPolls[key];
-            panel.textContent = '轮询后台任务失败: ' + err.message;
+            showError('轮询后台任务失败: ' + err.message);
           }
         });
       };
       poll.timer = setInterval(tick, 5000);
     }, function (err) {
-      if (alive()) panel.textContent = '错误: ' + err.message;
+      if (alive()) showError('启动后台任务失败: ' + err.message);
     });
   }
 
@@ -208,9 +243,18 @@
     var net = sys.network || {};
     var isWindows = data.os === 'Windows';
     var langs = (data.languages || {}).items || [];
-    var langText = langs.map(function (it) {
-      return (it.installed ? '✓ ' : '× ') + it.label + (it.version ? ' ' + it.version : '');
-    }).join(' · ');
+    var langBadges = langs.filter(function (it) { return it.installed; }).map(function (it) {
+      var name = String(it.label || '').replace(/\s*\([^)]*\)/g, '').trim();
+      var ver = String(it.version || '').trim();
+      var m = ver.match(/\d+(?:\.\d+){1,4}[A-Za-z0-9._-]*/);
+      var shortVer = m ? m[0] : (ver.length > 18 ? ver.slice(0, 18) + '…' : ver);
+      return '<span class="lang-badge" title="' + esc((it.label || '') + (ver ? ' ' + ver : '')) + '">' +
+        '<span class="lang-name">' + esc(name) + '</span>' +
+        (shortVer ? '<span class="lang-ver">' + esc(shortVer) + '</span>' : '') +
+        '</span>';
+    }).join('');
+    var langHtml = '<div class="lang-badges">' +
+      (langBadges || '<span class="lang-empty">未检测到已安装运行时</span>') + '</div>';
     var cards = [
       ['系统', esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), '', 'module-icon'],
       ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', '', 'process'],
@@ -221,7 +265,7 @@
         : ['Uptime / Load', esc(up.human || '-') + '<br>' +
           esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), '', 'expand'],
       ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list', 'php'],
-      ['语言运行时', langText || '-', 'runtimes', 'code'],
+      ['语言运行时', langHtml, 'runtimes', 'code'],
       ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status', 'php-icon'],
       ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
         (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status', 'nginx'],
@@ -902,7 +946,7 @@
     if (!force && cmd === 'app_info' && overviewCache) {
       render(overviewCache);
     } else {
-      panel.textContent = '正在加载…';
+      panel.innerHTML = renderLoadingState('正在加载', '正在读取模块数据…', {skeleton: false});
     }
     invoke(cmd, p)
       .then(function (data) {
@@ -912,7 +956,9 @@
         if (cmd === 'app_info') overviewCache = data;
         render(data);
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        panel.innerHTML = renderLoadingState('加载失败', '错误: ' + err.message, {
+          error: true, retryCmd: cmd
+        });
       });
   }
 
