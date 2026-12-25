@@ -4,3 +4,6 @@
 /typephp-flyenv.exp
 /typephp-flyenv.lib
 /WebView2Loader.dll
+/phpx.dll
+/php8ts.dll
+/libmpdec++-4.0.1.dll
