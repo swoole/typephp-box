@@ -130,8 +130,8 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 14px;
-  margin: 0 0 18px;
-  padding: 0 0 12px;
+  margin: 0;
+  padding: 14px 18px 12px;
   border-bottom: 1px solid var(--border);
 }
 .sub-tabs.visible { display: flex; }
