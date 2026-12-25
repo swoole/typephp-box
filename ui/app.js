@@ -1554,17 +1554,20 @@
     load(cmd);
   }
 
-  nav.addEventListener('click', function (e) {
-    var btn = e.target.closest('button[data-cmd]');
-    if (btn) select(btn.getAttribute('data-cmd'));
+  $(nav).on('click', 'button[data-cmd]', function () {
+    select($(this).attr('data-cmd'));
   });
 
   if (detailTabs) {
-    detailTabs.addEventListener('click', function (e) {
-      var btn = e.target.closest('button[data-detail-tab]');
-      if (btn) select(btn.getAttribute('data-detail-tab'));
+    $(detailTabs).on('click', 'button[data-detail-tab]', function () {
+      select($(this).attr('data-detail-tab'));
     });
   }
+
+  $('#panel').on('click', 'button[data-db-tab]', function () {
+    dbTab = $(this).attr('data-db-tab');
+    if (dbData) panel.innerHTML = renderDatabases(dbData);
+  });
 
   if (selector) {
     selector.addEventListener('change', function () {
@@ -1702,12 +1705,6 @@
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
       select(cmdBtn.getAttribute('data-cmd'));
-      return;
-    }
-    var dbTabBtn = e.target.closest('button[data-db-tab]');
-    if (dbTabBtn) {
-      dbTab = dbTabBtn.getAttribute('data-db-tab');
-      if (dbData) panel.innerHTML = renderDatabases(dbData);
       return;
     }
     var dockerTab = e.target.closest('button[data-docker-view]');

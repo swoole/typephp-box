@@ -464,7 +464,9 @@ function typephp_ipc_selftest(): string
     }
     $assetCss = strlen(typephp_asset_read('ui/style.css'));
     $assetLogo = strlen(typephp_asset_read('ui/assets/logo.png'));
-    $assetOk = $assetCss > 0 && $assetLogo > 0 && strlen(typephp_tray_icon_bytes()) > 0
+    $assetJquery = strlen(typephp_asset_read('ui/vendor/jquery.min.js'));
+    $assetOk = $assetCss > 0 && $assetLogo > 0 && $assetJquery > 0
+        && strlen(typephp_tray_icon_bytes()) > 0
         && typephp_asset_read('../src/main.php') === ''
         && !typephp_origin_allowed('https://evil.example')
         && !typephp_command_allowed('evil_cmd');
