@@ -216,6 +216,11 @@
     'db.local_file': ['本地文件', 'Local file'],
     'db.summary': ['已检测到 {n} 个数据库客户端 / 服务 · {c} 个数据库容器（仅展示实际存在项）', 'Detected {n} database clients / services · {c} database containers (existing only)'],
     'db.containers': ['数据库容器（Docker）', 'Database containers (Docker)'],
+    'db.tab.mysql': ['MySQL', 'MySQL'],
+    'db.tab.redis': ['Redis', 'Redis'],
+    'db.tab.pgsql': ['PostgreSQL', 'PostgreSQL'],
+    'db.tab.sqlite': ['SQLite', 'SQLite'],
+    'db.redis_missing': ['未检测到正在监听的 Redis 服务', 'No listening Redis service detected'],
     'action.err_docker': ['docker 操作失败', 'docker operation failed'],
     'action.err_image': ['镜像删除失败', 'image removal failed'],
     'action.err_service': ['service 操作失败', 'service operation failed'],
@@ -270,11 +275,15 @@
   var dbSqlitePath = '';
   var dbSqliteResult = null;
   // In-memory only: database credentials are never persisted to disk.
-  var dbConn = {engine: 'mysql', host: '127.0.0.1', port: '3306', user: '', password: '', database: ''};
-  var dbSqlText = '';
-  var dbSqlTables = null;
-  var dbSqlResult = null;
+  var dbSqlConn = {
+    mysql: {host: '127.0.0.1', port: '3306', user: '', password: '', database: ''},
+    postgres: {host: '127.0.0.1', port: '5432', user: '', password: '', database: ''}
+  };
+  var dbSqlTextByEngine = {mysql: '', postgres: ''};
+  var dbSqlTablesByEngine = {mysql: null, postgres: null};
+  var dbSqlResultByEngine = {mysql: null, postgres: null};
   var dbFlushConfirm = '';
+  var dbTab = 'mysql';
   var systemdData = null;
   var systemdFilter = '';
   var systemdScope = 'system';
@@ -1359,51 +1368,64 @@
       ' ' + btn('fileinfo', t('db.view_schema'), ' data-db-sqlite-inspect="1"') + '</div>' + schemaBlock;
   }
 
-  function dbSqlPayload() {
+  function dbSqlEngine() {
+    return dbTab === 'pgsql' ? 'postgres' : 'mysql';
+  }
+
+  function dbSqlPayload(engine) {
+    var conn = dbSqlConn[engine];
     return {
-      engine: dbConn.engine,
-      host: dbConn.host,
-      port: dbConn.port,
-      user: dbConn.user,
-      password: dbConn.password,
-      database: dbConn.database
+      engine: engine,
+      host: conn.host,
+      port: conn.port,
+      user: conn.user,
+      password: conn.password,
+      database: conn.database
     };
   }
 
-  function renderSqlPanel(items) {
-    var engines = [];
-    if (items.some(function (it) { return it.id === 'mysql'; })) engines.push('mysql');
-    if (items.some(function (it) { return it.id === 'postgres'; })) engines.push('postgres');
-    if (engines.length === 0) return '';
-    var opts = engines.map(function (e) {
-      return '<option value="' + e + '"' + (dbConn.engine === e ? ' selected' : '') + '>' +
-        (e === 'mysql' ? 'MySQL' : 'PostgreSQL') + '</option>';
-    }).join('');
-    var tableBtns = (dbSqlTables && dbSqlTables.ok)
-      ? (String(dbSqlTables.output || '').split('\n').map(function (line) {
+  function renderSqlPanel(items, engine) {
+    if (!items.some(function (it) { return it.id === engine; })) return '';
+    var conn = dbSqlConn[engine];
+    var tables = dbSqlTablesByEngine[engine];
+    var result = dbSqlResultByEngine[engine];
+    var tableBtns = (tables && tables.ok)
+      ? (String(tables.output || '').split('\n').map(function (line) {
           var name = line.trim();
           if (!name || name.length > 64 || !/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name)) return '';
           return '<button class="log-source" data-db-sql-table="' + esc(name) + '">' + esc(name) + '</button>';
         }).filter(Boolean).join('') || '<span class="log-missing">' + t('db.empty_db') + '</span>')
       : '';
-    var resultBlock = dbSqlResult
-      ? '<div class="summary">' + (dbSqlResult.ok ? t('db.sql_run') : t('db.sql_error')) + ': ' +
-          esc(dbSqlResult.error || '') + '</div>' +
-        '<pre class="raw-output">' + esc(dbSqlResult.output || '(empty)') + '</pre>'
+    var resultBlock = result
+      ? '<div class="summary">' + (result.ok ? t('db.sql_run') : t('db.sql_error')) + ': ' +
+          esc(result.error || '') + '</div>' +
+        '<pre class="raw-output">' + esc(result.output || '(empty)') + '</pre>'
       : '';
     return '<div class="summary">' + icon('mysql', 'table-icon') + t('db.sql_connect') + '</div>' +
       '<div class="summary">' +
-      '<select data-db-sql-field="engine">' + opts + '</select> ' +
-      '<input class="ini-search" data-db-sql-field="host" placeholder="127.0.0.1" value="' + esc(dbConn.host) + '"> ' +
-      '<input class="ini-search" data-db-sql-field="port" placeholder="3306" value="' + esc(dbConn.port) + '"> ' +
-      '<input class="ini-search" data-db-sql-field="user" placeholder="' + t('db.sql_user') + '" value="' + esc(dbConn.user) + '"> ' +
-      '<input class="ini-search" type="password" data-db-sql-field="password" placeholder="' + t('db.sql_password') + '" value="' + esc(dbConn.password) + '"> ' +
-      '<input class="ini-search" data-db-sql-field="database" placeholder="' + t('db.sql_database') + '" value="' + esc(dbConn.database) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="host" placeholder="127.0.0.1" value="' + esc(conn.host) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="port" placeholder="' + esc(engine === 'mysql' ? '3306' : '5432') + '" value="' + esc(conn.port) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="user" placeholder="' + t('db.sql_user') + '" value="' + esc(conn.user) + '"> ' +
+      '<input class="ini-search" type="password" data-db-sql-field="password" placeholder="' + t('db.sql_password') + '" value="' + esc(conn.password) + '"> ' +
+      '<input class="ini-search" data-db-sql-field="database" placeholder="' + t('db.sql_database') + '" value="' + esc(conn.database) + '"> ' +
       btn('module-icon', t('db.sql_tables'), ' data-db-sql-tables="1"') + '</div>' +
       (tableBtns ? '<div class="log-toolbar">' + tableBtns + '</div>' : '') +
       '<div class="summary"><textarea class="ini-search" rows="2" data-db-sql-text="1" placeholder="' +
-        t('db.sql_placeholder') + '">' + esc(dbSqlText) + '</textarea> ' +
+        t('db.sql_placeholder') + '">' + esc(dbSqlTextByEngine[engine]) + '</textarea> ' +
       btn('tool', t('db.sql_run'), ' data-db-sql-run="1"') + '</div>' + resultBlock;
+  }
+
+  function renderDbTabs() {
+    var tabs = [
+      ['mysql', 'db.tab.mysql', 'mysql'],
+      ['redis', 'db.tab.redis', 'redis'],
+      ['pgsql', 'db.tab.pgsql', 'mysql'],
+      ['sqlite', 'db.tab.sqlite', 'fileinfo']
+    ];
+    return '<div class="sub-tabs visible">' + tabs.map(function (tab) {
+      return '<button class="sub-tab' + (dbTab === tab[0] ? ' active' : '') +
+        '" data-db-tab="' + tab[0] + '">' + icon(tab[2]) + t(tab[1]) + '</button>';
+    }).join('') + '</div>';
   }
 
   function renderDatabases(data) {
@@ -1430,14 +1452,18 @@
       html += '<div class="summary">' + t('db.containers') + '</div>' +
         '<table><thead><tr><th>' + t('common.container') + '</th><th>' + t('common.image') + '</th><th>' + t('common.ports') + '</th></tr></thead><tbody>' + crows + '</tbody></table>';
     }
-    if (items.some(function (it) { return it.id === 'redis' && it.listening; })) {
-      html += renderRedisPanel();
-    }
-    if (items.some(function (it) { return it.id === 'sqlite'; })) {
+    if (dbTab === 'mysql') {
+      html += renderSqlPanel(items, 'mysql');
+    } else if (dbTab === 'pgsql') {
+      html += renderSqlPanel(items, 'postgres');
+    } else if (dbTab === 'redis') {
+      html += items.some(function (it) { return it.id === 'redis' && it.listening; })
+        ? renderRedisPanel()
+        : '<div class="summary">' + t('db.redis_missing') + '</div>';
+    } else if (dbTab === 'sqlite') {
       html += renderSqlitePanel();
     }
-    html += renderSqlPanel(items);
-    return html;
+    return renderDbTabs() + html;
   }
 
   function cmdPayload(cmd) {
@@ -1639,24 +1665,14 @@
       dbSqlitePath = e.target.value;
     } else if (e.target.matches('[data-db-sql-field]')) {
       var field = e.target.getAttribute('data-db-sql-field');
-      dbConn[field] = e.target.value;
-      if (field === 'engine') dbConn.port = dbConn.engine === 'mysql' ? '3306' : '5432';
+      dbSqlConn[dbSqlEngine()][field] = e.target.value;
     } else if (e.target.matches('textarea[data-db-sql-text]')) {
-      dbSqlText = e.target.value;
+      dbSqlTextByEngine[dbSqlEngine()] = e.target.value;
     }
   });
 
   panel.addEventListener('change', function (e) {
-    if (e.target.matches('select[data-db-sql-field]')) {
-      var field = e.target.getAttribute('data-db-sql-field');
-      dbConn[field] = e.target.value;
-      if (field === 'engine') {
-        dbConn.port = dbConn.engine === 'mysql' ? '3306' : '5432';
-        dbSqlTables = null;
-        dbSqlResult = null;
-      }
-      if (dbData) panel.innerHTML = renderDatabases(dbData);
-    } else if (e.target.matches('select[data-log-lines]')) {
+    if (e.target.matches('select[data-log-lines]')) {
       logLines = parseInt(e.target.value, 10) || 200;
       load('logs');
     } else if (e.target.matches('select[data-docker-log-lines]')) {
@@ -1686,6 +1702,12 @@
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
       select(cmdBtn.getAttribute('data-cmd'));
+      return;
+    }
+    var dbTabBtn = e.target.closest('button[data-db-tab]');
+    if (dbTabBtn) {
+      dbTab = dbTabBtn.getAttribute('data-db-tab');
+      if (dbData) panel.innerHTML = renderDatabases(dbData);
       return;
     }
     var dockerTab = e.target.closest('button[data-docker-view]');
@@ -1828,10 +1850,11 @@
     }
     var dbSqlTablesBtn = e.target.closest('button[data-db-sql-tables]');
     if (dbSqlTablesBtn) {
+      var tEngine = dbSqlEngine();
       dbSqlTablesBtn.disabled = true;
-      invoke('db_sql_tables', dbSqlPayload()).then(function (res) {
-        dbSqlTables = res;
-        dbSqlResult = res.ok ? null : {ok: false, error: res.error};
+      invoke('db_sql_tables', dbSqlPayload(tEngine)).then(function (res) {
+        dbSqlTablesByEngine[tEngine] = res;
+        dbSqlResultByEngine[tEngine] = res.ok ? null : {ok: false, error: res.error};
         if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
@@ -1840,11 +1863,12 @@
     }
     var dbSqlRunBtn = e.target.closest('button[data-db-sql-run]');
     if (dbSqlRunBtn) {
+      var rEngine = dbSqlEngine();
       dbSqlRunBtn.disabled = true;
-      var payload = dbSqlPayload();
-      payload.sql = dbSqlText;
+      var payload = dbSqlPayload(rEngine);
+      payload.sql = dbSqlTextByEngine[rEngine];
       invoke('db_sql_query', payload).then(function (res) {
-        dbSqlResult = res;
+        dbSqlResultByEngine[rEngine] = res;
         if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
@@ -1853,11 +1877,12 @@
     }
     var dbSqlTableBtn = e.target.closest('button[data-db-sql-table]');
     if (dbSqlTableBtn) {
+      var sEngine = dbSqlEngine();
       dbSqlTableBtn.disabled = true;
-      var payload = dbSqlPayload();
+      var payload = dbSqlPayload(sEngine);
       payload.table = dbSqlTableBtn.getAttribute('data-db-sql-table');
       invoke('db_sql_schema', payload).then(function (res) {
-        dbSqlResult = res;
+        dbSqlResultByEngine[sEngine] = res;
         if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);

@@ -150,7 +150,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] PHP 扩展与 php.ini 不作为主菜单项，而是在 PHP 版本详情子页面中按所选 PHP 管理：可浏览/启停扩展、查看 `php --ri <ext>` 详情，读取、编辑与保存对应 PHP 的 php.ini；PHP-FPM 配置项保存与启停按权限执行并有清晰结果提示
 - [ ] 日志页可分别查看 PHP error log、PHP-FPM log 与 Nginx log；Nginx 仅展示信息（启停需 root，本期不做）
 - [ ] 包管理 / 服务 / Docker 清单由 `async_job_done` 事件触发即时刷新，无需等待 5 秒轮询兜底；容器日志与镜像清理、Docker 启动/停止操作响应正确
-- [ ] 数据库页可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
+- [ ] 数据库页顶部提供 MySQL / Redis / PostgreSQL / SQLite 四个页面级 tab，各 tab 仅展示对应数据库的管理能力；可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
 - [ ] 环境变量页展示系统环境变量，无卡顿或报错
 
 ### 8.2 Linux（WebKitGTK 4.1 + GTK3）
