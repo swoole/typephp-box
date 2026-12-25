@@ -81,7 +81,7 @@ function typephp_dispatch(string $request_json): string
             }
             $tooltip = isset($payload['tooltip']) ? (string)$payload['tooltip'] : 'TypePHP FlyEnv';
             webview_tray_set_tooltip($tooltip);
-            webview_tray_set_menu((string)json_encode($menu));
+            webview_tray_set_menu((string)json_encode($menu, JSON_UNESCAPED_UNICODE));
             $show = !isset($payload['show']) || $payload['show'] !== false;
             if ($show) {
                 webview_tray_show();

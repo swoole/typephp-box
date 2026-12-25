@@ -137,7 +137,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
 - [ ] `close_requested` 返回 0 阻止关闭、返回 1 正常退出；窗口尺寸/位置/最大化状态在重启后恢复
 - [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
-- [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」正常触发 `tray_event`；切换语言后菜单文案同步刷新
+- [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）
 - [ ] 系统通知在通知中心或气球提示中可见（含中文标题与正文）
 - [ ] 关闭窗口后本进程启动的后台 worker 进程与 `flyenv-jobs` 作业文件被回收
