@@ -1422,7 +1422,7 @@
           ? btn('stop', t('db.sql_disconnect'), ' data-db-sql-disconnect="1"')
           : btn('play', t('db.sql_connect_btn'), ' data-db-sql-connect="1"'))
       : btn('module-icon', t('db.sql_tables'), ' data-db-sql-tables="1"');
-    return '<div class="summary">' + icon('mysql', 'table-icon') + t('db.sql_connect') + '</div>' +
+    return '<div class="summary">' + icon(engine === 'postgres' ? 'postgresql' : 'mysql', 'table-icon') + t('db.sql_connect') + '</div>' +
       '<div class="summary">' +
       '<input class="ini-search" data-db-sql-field="host" placeholder="127.0.0.1" value="' + esc(conn.host) + '"> ' +
       '<input class="ini-search" data-db-sql-field="port" placeholder="' + esc(engine === 'mysql' ? '3306' : '5432') + '" value="' + esc(conn.port) + '"> ' +
@@ -1454,7 +1454,7 @@
     var tabs = [
       ['mysql', 'db.tab.mysql', 'mysql'],
       ['redis', 'db.tab.redis', 'redis'],
-      ['pgsql', 'db.tab.pgsql', 'mysql'],
+      ['pgsql', 'db.tab.pgsql', 'postgresql'],
       ['sqlite', 'db.tab.sqlite', 'fileinfo']
     ];
     return '<div class="sub-tabs visible">' + tabs.map(function (tab) {
