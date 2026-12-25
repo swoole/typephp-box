@@ -122,6 +122,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 单实例：`webview_single_instance_acquire()` 在 `php_webview_open()` 中保证同一用户会话只存在一个应用窗口与托盘图标，第二次启动唤醒已有窗口并退出；单命令 IPC、headless 自检与缓存预热不受影响。
 - 系统设置页：`system_settings` 读取、`settings_set` 更新 `~/.typephp/flyenv-settings.json` 中的 `tray_enabled`（默认启用）；禁用托盘时立即隐藏托盘图标、不再自动创建，点击窗口关闭按钮允许真正退出而不是隐藏到无托盘入口。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
+- 前端点击委托：`panel` 的单一 `click` 监听内不得用 `var payload` 遮蔽外层 `payload()` 助手（`var` 提升会使扩展详情、扩展启停、FPM 控制、php.ini 保存等整条派发链抛出 `TypeError: payload is not a function`）；数据库 SQL 分支局部变量改名为 `sqlPayload`。
 
 ## 7. 验收标准
 

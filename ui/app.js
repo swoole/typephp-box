@@ -1864,9 +1864,9 @@
     if (dbSqlRunBtn) {
       var rEngine = dbSqlEngine();
       dbSqlRunBtn.disabled = true;
-      var payload = dbSqlPayload(rEngine);
-      payload.sql = dbSqlTextByEngine[rEngine];
-      invoke('db_sql_query', payload).then(function (res) {
+      var sqlPayload = dbSqlPayload(rEngine);
+      sqlPayload.sql = dbSqlTextByEngine[rEngine];
+      invoke('db_sql_query', sqlPayload).then(function (res) {
         dbSqlResultByEngine[rEngine] = res;
         if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
@@ -1878,9 +1878,9 @@
     if (dbSqlTableBtn) {
       var sEngine = dbSqlEngine();
       dbSqlTableBtn.disabled = true;
-      var payload = dbSqlPayload(sEngine);
-      payload.table = dbSqlTableBtn.getAttribute('data-db-sql-table');
-      invoke('db_sql_schema', payload).then(function (res) {
+      var sqlPayload = dbSqlPayload(sEngine);
+      sqlPayload.table = dbSqlTableBtn.getAttribute('data-db-sql-table');
+      invoke('db_sql_schema', sqlPayload).then(function (res) {
         dbSqlResultByEngine[sEngine] = res;
         if (dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
