@@ -2,6 +2,8 @@ name: typephp-flyenv
 version: 0.1.0
 mode: bin
 cxx-std: c++17
+# GUI subsystem: do not attach a console window on launch.
+no-console: true
 
 sources:
   - src
@@ -28,7 +30,9 @@ ld-flags:
   - "shell32.lib"
 
 # Build on Windows x64 with VS 2022 Build Tools and PHP 8.4 SDK:
-#   php ../../compiler/bin/tpc.php project.windows.yml --job 1 --php-version 8.4 --no-console
+#   php ../../compiler/bin/tpc.php project.windows.yml --job 1 --php-version 8.4
+# no-console: true above already selects the Windows GUI subsystem; the
+# --no-console CLI flag is equivalent and may be passed explicitly.
 #
 # Runtime DLLs must sit next to typephp-flyenv.exe (Windows searches the exe
 # directory before PATH; an incompatible phpx.dll on PATH causes 0xC0000139

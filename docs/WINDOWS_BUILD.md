@@ -36,8 +36,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-webview2-sdk.p
 ```bat
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 cd /d <项目目录>
-php <compiler>\bin\tpc.php project.windows.yml --job 1 --php-version 8.4 --no-console
+php <compiler>\bin\tpc.php project.windows.yml --job 1 --php-version 8.4
 ```
+
+`project.windows.yml` 已设置 `no-console: true`（Windows GUI 子系统，双击运行不弹终端），
+等价于命令行追加 `--no-console`。
 
 产物为 `typephp_flyenv.exe`，重命名为 `typephp-flyenv.exe` 后与以下 DLL 放在同一目录：
 
@@ -56,10 +59,16 @@ Windows 按「exe 目录 → PATH」顺序加载 DLL。若 PATH 中存在旧版 
 
 SSH / Session 0 无法创建交互式 WebView2 控制器，可用 headless IPC 自检：
 
+由于程序是 Windows GUI 子系统（`no-console: true`），直接运行不会把 stdout 显示到终端，
+需重定向捕获输出：
+
 ```powershell
 $env:TYPEPHP_IPC_SELFTEST = '1'
-.\typephp-flyenv.exe
+Start-Process -FilePath .\typephp-flyenv.exe -RedirectStandardOutput .\selftest.out -Wait
+Select-String -Path .\selftest.out -Pattern 'IPC_SELFTEST='
 ```
+
+预期输出 `IPC_SELFTEST=ok=43 failed=0 asset=ok ...`。自检结束后需关闭遗留的 GUI 进程。
 
 GUI 请在 Windows 桌面直接双击 `typephp-flyenv.exe` 运行。
 
