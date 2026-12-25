@@ -16,7 +16,11 @@
 
 IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.typephp.invoke(cmd, payload)` 通过 WebView 的 message handler 发送 JSON，C++ 在 **UI 线程同步调用** PHP `typephp_dispatch(string)`，再把响应 JSON 通过 `webview_eval("window.typephp._resolve(...)")` 返回 Promise。PHP 与 WebView 同进程同线程，PHP 阻塞即界面停止渲染。
 
-当前慢任务的应对方式是「detached 后台 shell 作业 + JS 每 5 秒轮询」（`src/AsyncJobs.php`、`ui/app.js`），没有后端主动事件通道。
+前端资源全部经 `embedded-files: ui` 打进单文件二进制，经 `typephp://asset/ui/...` 加载；CSP 禁止外部连接。
+本地内置 jQuery 3.6.0（MIT，`ui/vendor/jquery.min.js` 与 `LICENSE.jquery.txt`），新增与后续修改的 UI 代码渐进使用 jQuery，
+不依赖 CDN。
+
+慢任务采用「detached 后台 shell 作业 + `webview_emit('async_job_done')` 事件推送」（`src/AsyncJobs.php`、`cpp/flyenv_bridge.cc`、`ui/app.js`），保留 5 秒轮询兜底。
 
 ### 1.1 基础库与应用层的分层边界
 
