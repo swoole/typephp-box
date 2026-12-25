@@ -27,10 +27,6 @@
     'nav.homebrew': ['Homebrew 包管理', 'Homebrew Packages'],
     'nav.winget': ['winget / 程序', 'winget / Apps'],
     'nav.databases': ['数据库', 'Databases'],
-    'tab.version': ['Version', 'Version'],
-    'tab.fpm': ['FPM', 'FPM'],
-    'tab.nginx': ['Nginx', 'Nginx'],
-    'tab.logs': ['Logs', 'Logs'],
     'detail.overview': ['基本信息', 'Overview'],
     'common.refresh': ['刷新', 'Refresh'],
     'common.details': ['详情', 'Details'],
@@ -296,6 +292,9 @@
   var panel = document.getElementById('panel');
   var detailTabs = document.getElementById('detail-tabs');
   var PHP_DETAIL_CMDS = ['php_detail', 'extension_list', 'phpini_get'];
+  // Pages whose IPC payload actually consumes the selected PHP installation.
+  var PHP_SCOPE_CMDS = ['php_list', 'php_detail', 'extension_list', 'phpini_get',
+    'fpm_status', 'swoole_status', 'logs'];
   var themeToggle = document.getElementById('theme-toggle');
   var langToggle = document.getElementById('lang-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -669,6 +668,11 @@
     updateSelector();
     syncDetailTabs(current);
     invoke('selection_set', {path: path}).catch(function () {});
+  }
+
+  function syncInstallSelect(cmd) {
+    if (!selector) return;
+    selector.style.display = PHP_SCOPE_CMDS.indexOf(cmd) >= 0 ? '' : 'none';
   }
 
   function syncDetailTabs(cmd) {
@@ -1469,6 +1473,7 @@
 
   function load(cmd, force) {
     current = cmd;
+    syncInstallSelect(cmd);
     syncDetailTabs(cmd);
     refreshSpin(true);
     if (cmd !== 'apt' && cmd !== 'systemd' && cmd !== 'docker') stopAsyncPoll(cmd);
@@ -1518,9 +1523,6 @@
     nav.querySelectorAll('button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-cmd') === navCmd);
     });
-    document.querySelectorAll('.tabs .tab').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-cmd') === navCmd);
-    });
     var navBtn = document.querySelector('#nav button[data-cmd="' + navCmd + '"] .nav-label');
     title.textContent = label || (navBtn ? navBtn.textContent : cmd);
     load(cmd);
@@ -1529,10 +1531,6 @@
   nav.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-cmd]');
     if (btn) select(btn.getAttribute('data-cmd'));
-  });
-
-  document.querySelectorAll('.tabs .tab').forEach(function (btn) {
-    btn.addEventListener('click', function () { select(btn.getAttribute('data-cmd')); });
   });
 
   if (detailTabs) {

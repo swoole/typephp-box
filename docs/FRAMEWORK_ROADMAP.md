@@ -132,7 +132,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 **框架能力**
 
-- [ ] 启动后窗口标题、布局、SVG 图标与 `logo.png` 正常显示；`typephp://asset/ui/style.css` 经内嵌归档加载，无 404 与控制台错误，HTML 中包含 CSP meta
+- [ ] 启动后窗口标题、布局、SVG 图标与 `logo.png` 正常显示；`typephp://asset/ui/style.css` 经内嵌归档加载，无 404 与控制台错误，HTML 中包含 CSP meta；主导航仅由左侧菜单承担，右侧无重复的全局 tab，PHP 版本选择器仅在依赖所选 PHP 的页面显示
 - [ ] `window.typephp.invoke()` 正常往返；白名单外命令、非法 origin 与路径穿越资源请求被拒绝
 - [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
 - [ ] 点击窗口关闭按钮后窗口隐藏到托盘、进程与托盘图标均保留；托盘左键恢复并聚焦窗口，托盘菜单「退出」真正退出；窗口尺寸/位置/最大化状态在重启后恢复
