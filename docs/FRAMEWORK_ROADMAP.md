@@ -43,7 +43,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 | 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 系统托盘 + 原生托盘菜单（无全局快捷键；macOS 另有最简 Quit 菜单） |
 | 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | `typephp://asset/` + CSP + 受白名单约束的导航 |
 | 安全模型 | capabilities + allowlist + scope + origin 校验 | 命令白名单 + origin 校验 + 资源 scope + 各命令防注入 |
-| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知（打印/拖拽/深度链接/单实例未做） |
+| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知、单实例（打印/拖拽/深度链接未做） |
 | 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | 无；三端手动构建拷贝 exe，后台作业已记录 PID 并在窗口退出/超时时回收 |
 
 ## 3. 第一期最小补齐集（4 项）
@@ -75,7 +75,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - CSP：在 `webview_set_html` 注入 `<meta http-equiv="Content-Security-Policy">`，限制默认源与外连。
 - 命令白名单与 origin 校验：JS 桥随请求携带 `origin`，IPC 分发前校验命令白名单（由 `Router.php` 的枚举集合生成）与合法 origin。
 
-## 4. 第二期：托盘、剪贴板与系统通知
+## 4. 第二期：托盘、剪贴板、系统通知与单实例
 
 ### 4.1 系统托盘与原生托盘菜单
 
@@ -97,13 +97,20 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 三端实现：Linux `notify-send`（`g_spawn_async` argv 数组调用，不经 shell）、macOS `NSUserNotification`、Windows `NOTIFYICONDATAW` 的 `NIF_INFO` 气球提示。
 - IPC 命令 `notify`，前端封装 `window.typephp.notify(title, message)`。
 
+### 4.4 单实例与已有窗口激活
+
+- C API：`webview_single_instance_acquire(const char *id)`、`webview_single_instance_release()`，位于基础库层，与 FlyEnv 的 IPC 协议无关。
+- 在 `php_webview_open()` 中于 `TYPEPHP_IPC_CMD`、`TYPEPHP_IPC_SELFTEST`、缓存预热与 GUI 自检之后、`webview_create()` 之前调用；获得所有权才创建窗口，窗口销毁后释放。
+- 三端实现：Linux 使用 `$XDG_RUNTIME_DIR`（或 `~/.typephp`）下的 `flock` 锁与 Unix socket，由 GTK 主循环 `g_io_add_watch` 接收激活请求；macOS 使用 `TMPDIR` 下的 `flock` 锁与 `NSDistributedNotificationCenter` 通知；Windows 使用会话内 Named Mutex 与 `FindWindowW`/`ShowWindow`/`SetForegroundWindow`。
+- 第二实例不创建 WebView、托盘图标或后台作业监听线程，只唤醒已有窗口（包括隐藏到托盘或最小化的窗口）并立即退出；进程异常退出导致锁被放弃时，后启动的实例自动接管。
+
 ## 5. 后续梯队（本期不做）
 
-全局快捷键、打印/拖拽、深度链接与单实例锁、应用生命周期与后台作业回收、安装器/签名/自动更新器、dev server 与热重载。
+全局快捷键、打印/拖拽、深度链接、安装器/签名/自动更新器、dev server 与热重载。
 
 ## 6. 实现状态（2026-12-25）
 
-第一期四项 + 第二期三项已落地到 `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
+第一期四项 + 第二期四项已落地到 `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
 
 - 事件通道：`webview_emit`、`webview_on_event`、`webview_eval` 线程安全派发；JS 桥新增 `on/off/_emit` 与 `invoke(..., {timeout, signal})`；PHP 侧 `typephp_webview_on_event()` 把窗口事件推给前端 `window_event`。
 - 窗口控制：`webview_close`、`webview_set_position`、`webview_center`、`webview_maximize`、`webview_minimize`、`webview_fullscreen`、`webview_focus`；`close_requested` 回调返回 0 可阻止关闭。
@@ -112,7 +119,8 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 托盘/剪贴板/通知：三端实现 `webview_tray_*`、`webview_clipboard_*`、`webview_notify`，C 回调经 `typephp_on_tray_event()` 推送 `tray_event`；前端 `window.typephp.tray/clipboard/notify` 封装，启动时自动创建托盘图标与「显示窗口 / 退出」菜单，语言切换时刷新菜单文案。
 - 异步作业事件推送：`cpp/flyenv_bridge.cc` 的监听线程扫描 `flyenv-jobs/*.done` 并调用 `webview_emit("async_job_done")`；桥接层缓冲早期事件，前端收到后立刻拉取 `async_job_status`，保留 5 秒轮询兜底。`package_inventory`、`service_inventory`、`docker_inventory` 三类慢读取走同一协议。
 - 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过环境变量传递且仅存于前端内存，不落盘、不缓存。
-- 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键、单实例锁与深度链接仍按 §5 保持本期不做。
+- 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键与深度链接仍按 §5 保持本期不做。
+- 单实例：`webview_single_instance_acquire()` 在 `php_webview_open()` 中保证同一用户会话只存在一个应用窗口与托盘图标，第二次启动唤醒已有窗口并退出；单命令 IPC、headless 自检与缓存预热不受影响。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
 
 ## 7. 验收标准
@@ -125,6 +133,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；点击窗口关闭按钮仅隐藏窗口到托盘、程序不退出，托盘菜单「退出」才真正退出并回收后台 worker；剪贴板读写往返一致；通知在通知中心/气球提示可见。
 - 包管理/服务/Docker 后台作业完成即通过 `async_job_done` 触发刷新，无需等待 5 秒轮询；窗口关闭后本进程启动的 worker 进程与作业文件被回收。
 - 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝，凭证不落盘。
+- 重复启动应用只保留一个窗口和一个托盘图标，第二个进程唤醒已有窗口（含隐藏到托盘/最小化状态）后退出；单命令 IPC、headless 自检与缓存预热不被单实例锁拦截。
 
 其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中按 §8 人工确认。
 
@@ -140,6 +149,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] `window.typephp.invoke()` 正常往返；白名单外命令、非法 origin 与路径穿越资源请求被拒绝
 - [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
 - [ ] 点击窗口关闭按钮后窗口隐藏到托盘、进程与托盘图标均保留；托盘左键恢复并聚焦窗口，托盘菜单「退出」真正退出；窗口尺寸/位置/最大化状态在重启后恢复
+- [ ] 重复双击启动应用时只保留一个窗口与一个托盘图标，第二个进程唤醒已有窗口（包括已隐藏到托盘的状态）并退出，输出 `SINGLE_INSTANCE=existing`
 - [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
 - [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）

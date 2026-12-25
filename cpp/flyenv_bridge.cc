@@ -235,6 +235,11 @@ Int php_webview_open(String title, String html, Int width, Int height,
     }
     g_dispatcher = std::string(dispatcher.data(), dispatcher.length());
     g_selftest = getenv("TYPEPHP_WEBVIEW_SELFTEST") != NULL;
+    if (!g_selftest && !webview_single_instance_acquire("typephp-flyenv")) {
+        printf("SINGLE_INSTANCE=existing\n");
+        fflush(stdout);
+        return 0;
+    }
     if (g_selftest) {
         Variant report = call(getFunction(String("typephp_selftest")), {});
         String text = report.toString();
@@ -247,6 +252,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
     }
     webview_t *w = webview_create(0, NULL);
     if (w == NULL) {
+        webview_single_instance_release();
         return 0;
     }
     g_webview = w;
@@ -340,6 +346,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
     }
     webview_destroy(w);
     g_webview = NULL;
+    webview_single_instance_release();
     return 1;
 }
 
