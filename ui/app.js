@@ -204,8 +204,9 @@
     'db.listening': [' · 监听中', ' · listening'],
     'db.not_listening': [' · 未监听', ' · not listening'],
     'db.local_file': ['本地文件', 'Local file'],
-    'db.summary': ['已检测到 {n} 个数据库客户端 / 服务 · {c} 个数据库容器（仅展示实际存在项）', 'Detected {n} database clients / services · {c} database containers (existing only)'],
-    'db.containers': ['数据库容器（Docker）', 'Database containers (Docker)'],
+    'db.summary': ['当前 {name}：已检测到 {n} 个实例（仅展示实际存在项）', '{name}: detected {n} instance(s) (existing only)'],
+    'db.deploy_host': ['宿主机', 'Host'],
+    'db.deploy_container': ['容器', 'Container'],
     'db.tab.mysql': ['MySQL', 'MySQL'],
     'db.tab.redis': ['Redis', 'Redis'],
     'db.tab.pgsql': ['PostgreSQL', 'PostgreSQL'],
@@ -1367,36 +1368,47 @@
     }).join('') + '</div>';
   }
 
+  var DB_TAB_IDS = {mysql: 'mysql', pgsql: 'postgres', redis: 'redis', sqlite: 'sqlite'};
+  var DB_TAB_LABELS = {
+    mysql: 'db.tab.mysql', pgsql: 'db.tab.pgsql',
+    redis: 'db.tab.redis', sqlite: 'db.tab.sqlite'
+  };
+
+  function dbDeployBadge(it) {
+    if (it.id !== 'mysql' && it.id !== 'redis') return '';
+    if (it.deployment === 'container') {
+      return badge(true, t('db.deploy_container') +
+        (it.container_name ? ' · ' + esc(it.container_name) : ''), 'info');
+    }
+    return badge(true, t('db.deploy_host'), 'on');
+  }
+
   function renderDatabases(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     dbData = data;
-    var items = data.items || [];
-    var containers = data.containers || [];
+    var wantedId = DB_TAB_IDS[dbTab];
+    var items = (data.items || []).filter(function (it) {
+      return it.id === wantedId;
+    });
     var rows = items.map(function (it) {
-      return '<tr><td><strong>' + icon(DB_ICONS[it.id] || 'fileinfo', 'table-icon') + esc(it.label) + '</strong></td>' +
+      return '<tr><td><strong>' + icon(DB_ICONS[it.id] || 'fileinfo', 'table-icon') + esc(it.label) + '</strong>' +
+        dbDeployBadge(it) + '</td>' +
         '<td>' + (it.client ? '<code>' + esc(it.client) + '</code>' : '-') + '</td>' +
         '<td>' + esc(it.client_version || '-') + '</td>' +
         '<td>' + (it.port ? esc(it.port) + (it.listening ? t('db.listening') : t('db.not_listening')) : t('db.local_file')) + '</td>' +
         '<td>' + dbStatusBadge(it.status) + '</td>' +
         '<td class="path" title="' + esc(it.detail || '') + '">' + esc(it.detail || '-') + '</td></tr>';
     }).join('') || '<tr><td colspan="6">' + t('empty.no_db') + '</td></tr>';
-    var html = '<div class="summary">' + t('db.summary', {n: items.length, c: containers.length}) + '</div>' +
+    var html = '<div class="summary">' + t('db.summary',
+      {name: t(DB_TAB_LABELS[dbTab]), n: items.length}) + '</div>' +
       '<table><thead><tr><th>Database</th><th>Client</th><th>' + t('common.version') + '</th><th>Port</th><th>' + t('common.status') + '</th><th>Detail</th></tr></thead><tbody>' +
       rows + '</tbody></table>';
-    if (containers.length) {
-      var crows = containers.map(function (c) {
-        return '<tr><td><strong>' + icon('podman', 'table-icon') + esc(c.name) + '</strong></td><td>' + esc(c.image) + '</td>' +
-          '<td class="path">' + esc(c.ports || '-') + '</td></tr>';
-      }).join('');
-      html += '<div class="summary">' + t('db.containers') + '</div>' +
-        '<table><thead><tr><th>' + t('common.container') + '</th><th>' + t('common.image') + '</th><th>' + t('common.ports') + '</th></tr></thead><tbody>' + crows + '</tbody></table>';
-    }
     if (dbTab === 'mysql') {
       html += renderSqlPanel(items, 'mysql');
     } else if (dbTab === 'pgsql') {
       html += renderSqlPanel(items, 'postgres');
     } else if (dbTab === 'redis') {
-      html += items.some(function (it) { return it.id === 'redis' && it.listening; })
+      html += items.some(function (it) { return it.listening; })
         ? renderRedisPanel()
         : '<div class="summary">' + t('db.redis_missing') + '</div>';
     } else if (dbTab === 'sqlite') {
@@ -1491,18 +1503,26 @@
     load(cmd);
   }
 
-  $(nav).on('click', 'button[data-cmd]', function () {
-    select($(this).attr('data-cmd'));
-  });
-
-  if (detailTabs) {
-    $(detailTabs).on('click', 'button[data-detail-tab]', function () {
-      select($(this).attr('data-detail-tab'));
+  // Key event delegation stays native so a failed optional library load can
+  // never abort initialization and break extension/details clicks.
+  function delegateClick(root, selector, handler) {
+    if (!root) return;
+    root.addEventListener('click', function (e) {
+      var el = e.target.closest(selector);
+      if (el !== null && root.contains(el)) handler.call(el, e);
     });
   }
 
-  $('#panel').on('click', 'button[data-db-tab]', function () {
-    dbTab = $(this).attr('data-db-tab');
+  delegateClick(nav, 'button[data-cmd]', function () {
+    select(this.getAttribute('data-cmd'));
+  });
+
+  delegateClick(detailTabs, 'button[data-detail-tab]', function () {
+    select(this.getAttribute('data-detail-tab'));
+  });
+
+  delegateClick(panel, 'button[data-db-tab]', function () {
+    dbTab = this.getAttribute('data-db-tab');
     if (dbData) panel.innerHTML = renderDatabases(dbData);
   });
 

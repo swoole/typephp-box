@@ -17,8 +17,7 @@
 IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.typephp.invoke(cmd, payload)` 通过 WebView 的 message handler 发送 JSON，C++ 在 **UI 线程同步调用** PHP `typephp_dispatch(string)`，再把响应 JSON 通过 `webview_eval("window.typephp._resolve(...)")` 返回 Promise。PHP 与 WebView 同进程同线程，PHP 阻塞即界面停止渲染。
 
 前端资源全部经 `embedded-files: ui` 打进单文件二进制，经 `typephp://asset/ui/...` 加载；CSP 禁止外部连接。
-本地内置 jQuery 3.6.0（MIT，`ui/vendor/jquery.min.js` 与 `LICENSE.jquery.txt`），新增与后续修改的 UI 代码渐进使用 jQuery，
-不依赖 CDN。
+本地内置 jQuery 3.6.0（MIT，`ui/vendor/jquery.min.js` 与 `LICENSE.jquery.txt`），不依赖 CDN；导航、详情子页、数据库 tab 与扩展详情等关键事件委托保持原生实现，避免可选库加载失败时中断 `app.js` 初始化。
 
 慢任务采用「detached 后台 shell 作业 + `webview_emit('async_job_done')` 事件推送」（`src/AsyncJobs.php`、`cpp/flyenv_bridge.cc`、`ui/app.js`），保留 5 秒轮询兜底。
 
@@ -118,7 +117,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 资源与安全：`typephp://asset/<项目根相对路径>` 由三端 URI scheme handler 通过 `typephp_asset_read()` 读取内嵌归档（已用于 `ui/` 图标与资源）；`webview_set_csp()` 在 `webview_set_html()` 注入 CSP meta；`Router.php` 校验命令白名单与 origin；`window_navigate`、`window_close` 命令受白名单约束。
 - 托盘/剪贴板/通知：三端实现 `webview_tray_*`、`webview_clipboard_*`、`webview_notify`，C 回调经 `typephp_on_tray_event()` 推送 `tray_event`；前端 `window.typephp.tray/clipboard/notify` 封装，启动时自动创建托盘图标与「显示窗口 / 退出」菜单，语言切换时刷新菜单文案。
 - 异步作业事件推送：`cpp/flyenv_bridge.cc` 的监听线程扫描 `flyenv-jobs/*.done` 并调用 `webview_emit("async_job_done")`；桥接层缓冲早期事件，前端收到后立刻拉取 `async_job_status`，保留 5 秒轮询兜底。`package_inventory`、`service_inventory`、`docker_inventory` 三类慢读取走同一协议。
-- 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过环境变量传递且仅存于前端内存，不落盘、不缓存。
+- 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过 `env MYSQL_PWD=...` / `env PGPASSWORD=...` 在 `timeout` 内部传递且仅存于前端内存，不落盘、不缓存。数据库页按 MySQL / Redis / PostgreSQL / SQLite tab 过滤实例与操作面板，不单独列出 Docker 容器清单，而是根据运行中容器发布的宿主端口为 MySQL / Redis 实例标注「宿主机」或「容器」部署。
 - 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键与深度链接仍按 §5 保持本期不做。
 - 单实例：`webview_single_instance_acquire()` 在 `php_webview_open()` 中保证同一用户会话只存在一个应用窗口与托盘图标，第二次启动唤醒已有窗口并退出；单命令 IPC、headless 自检与缓存预热不受影响。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
@@ -164,7 +163,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] PHP 扩展与 php.ini 不作为主菜单项，而是在 PHP 版本详情子页面中按所选 PHP 管理：可浏览/启停扩展、查看 `php --ri <ext>` 详情，读取、编辑与保存对应 PHP 的 php.ini；PHP-FPM 配置项保存与启停按权限执行并有清晰结果提示
 - [ ] 日志页可分别查看 PHP error log、PHP-FPM log 与 Nginx log；Nginx 仅展示信息（启停需 root，本期不做）
 - [ ] 包管理 / 服务 / Docker 清单由 `async_job_done` 事件触发即时刷新，无需等待 5 秒轮询兜底；容器日志与镜像清理、Docker 启动/停止操作响应正确
-- [ ] 数据库页顶部提供 MySQL / Redis / PostgreSQL / SQLite 四个页面级 tab，各 tab 仅展示对应数据库的管理能力；可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
+- [ ] 数据库页顶部提供 MySQL / Redis / PostgreSQL / SQLite 四个页面级 tab，各 tab 仅展示对应数据库实例与操作面板（不出现其他数据库或 Docker 容器清单）；MySQL / Redis 实例名称后标注「宿主机」或「容器」部署；可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘
 - [ ] 环境变量页展示系统环境变量，无卡顿或报错
 
 ### 8.2 Linux（WebKitGTK 4.1 + GTK3）

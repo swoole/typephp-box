@@ -55,29 +55,33 @@ function typephp_db_listening_ports(): array
     return $ports;
 }
 
-function typephp_db_containers(): array
+/** Map published host ports of running Docker containers to container names.
+ *  Used only to label database instances as host- vs container-deployed. */
+function typephp_db_container_ports(): array
 {
     $bin = typephp_cmd_available('docker');
     if ($bin === '') {
         return [];
     }
-    $format = '{{.Names}}\t{{.Image}}\t{{.Ports}}';
+    $format = '{{.Names}}\t{{.Ports}}';
     $out = (string)shell_exec(
         typephp_timeout_cmd('8s', escapeshellarg($bin) . ' ps --format ' . escapeshellarg($format) . ' 2>/dev/null')
     );
-    $items = [];
+    $ports = [];
     foreach (explode("\n", $out) as $line) {
         $cols = explode("\t", trim((string)$line));
-        if (count($cols) < 2 || preg_match('/(mysql|maria|postgres|redis|mongo|clickhouse|sqlite)/i', $cols[1]) !== 1) {
+        if (count($cols) < 2 || trim($cols[0]) === '') {
             continue;
         }
-        $items[] = [
-            'name' => trim($cols[0]),
-            'image' => trim($cols[1]),
-            'ports' => isset($cols[2]) ? trim($cols[2]) : '',
-        ];
+        $name = trim($cols[0]);
+        // Ports look like "0.0.0.0:3306->3306/tcp, :::3306->3306/tcp, 33060/tcp".
+        if (preg_match_all('/([0-9]+)->[0-9]+\/tcp/', $cols[1], $matches) > 0) {
+            foreach ($matches[1] as $port) {
+                $ports[$port] = $name;
+            }
+        }
     }
-    return $items;
+    return $ports;
 }
 
 /** Catalog of database families; only detected clients or listening ports appear. */
@@ -116,6 +120,10 @@ function typephp_cmd_databases(array $payload): array
     }
     $clients = typephp_probe_bin_map($names);
     $ports = typephp_db_listening_ports();
+    $containerPorts = typephp_db_container_ports();
+    foreach ($containerPorts as $mappedPort => $containerName) {
+        $ports[$mappedPort] = true;
+    }
     $items = [];
     foreach ($catalog as $entry) {
         $chosen = '';
@@ -154,6 +162,8 @@ function typephp_cmd_databases(array $payload): array
         } else if ($listening) {
             $status = 'port_only';
         }
+        $containerName = $port !== '' && isset($containerPorts[$port])
+            ? (string)$containerPorts[$port] : '';
         $items[] = [
             'id' => $entry['id'],
             'label' => $entry['label'],
@@ -164,12 +174,13 @@ function typephp_cmd_databases(array $payload): array
             'listening' => $listening,
             'status' => $status,
             'detail' => $detail,
+            'deployment' => $containerName !== '' ? 'container' : 'host',
+            'container_name' => $containerName,
         ];
     }
     $result = [
         'total' => count($items),
         'items' => $items,
-        'containers' => typephp_db_containers(),
     ];
     typephp_cache_set('databases', $result);
     return $result;
@@ -393,11 +404,16 @@ function typephp_db_sql_exec(array $target, string $sql): array
         $env = 'PGPASSWORD';
     }
     if (typephp_is_windows()) {
-        $cmd = 'set "' . $env . '=' . $target['password'] . '" && ' . $args;
+        $cmd = typephp_timeout_cmd('10s',
+            'set "' . $env . '=' . $target['password'] . '" && ' . $args);
     } else {
-        $cmd = $env . '=' . escapeshellarg($target['password']) . ' ' . $args;
+        // GNU timeout execs its command directly, so a shell assignment such as
+        // MYSQL_PWD=root would be treated as an executable name. Use env inside
+        // the timeout command so the password reaches mysql/psql as a variable.
+        $cmd = typephp_timeout_cmd('10s',
+            'env ' . escapeshellarg($env . '=' . $target['password']) . ' ' . $args);
     }
-    $out = trim((string)shell_exec(typephp_timeout_cmd('10s', $cmd)));
+    $out = trim((string)shell_exec($cmd));
     @unlink($sqlFile);
     if (strlen($out) > 20000) {
         $out = substr($out, 0, 20000) . '... (truncated)';
