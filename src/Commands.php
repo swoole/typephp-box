@@ -10,6 +10,7 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::Runtimes => typephp_cmd_languages(),
         ModuleId::Fpm => typephp_cmd_fpm_status($payload),
         ModuleId::Logs => typephp_cmd_logs($payload),
+        ModuleId::Settings => typephp_cmd_system_settings(),
         ModuleId::Nginx => typephp_cmd_nginx_status($payload),
         ModuleId::Docker => typephp_cmd_docker($payload),
         ModuleId::Systemd => typephp_cmd_systemd($payload),
@@ -197,7 +198,7 @@ function typephp_cmd_nginx_status(array $payload): array
 }
 
 /** Fixed-size description table for all navigation modules. */
-function typephp_module_descriptions(): std::array<string, 12>
+function typephp_module_descriptions(): std::array<string, 13>
 {
     if (typephp_is_windows()) {
         $serviceDesc = 'Windows 服务状态与启停';
@@ -209,9 +210,10 @@ function typephp_module_descriptions(): std::array<string, 12>
         $serviceDesc = 'Systemd Service 状态与启停';
         $packageDesc = 'apt 软件包与可升级项管理';
     }
-    return std::array<string, 12>([
+    return std::array<string, 13>([
         '应用概览与运行环境',
         'PHP error log、PHP-FPM 与 Nginx 日志查看',
+        '系统设置（托盘启用等）',
         'PHP 版本安装与切换',
         'Node.js / Java / Go / Rust 运行时探测',
         'PHP-FPM 进程启停与状态监控',
@@ -347,6 +349,7 @@ function typephp_ipc_selftest(): string
         '{"id":41,"cmd":"db_sql_query","payload":{"engine":"evil","sql":"SELECT 1"}}',
         '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
         '{"id":43,"cmd":"window_state_save","payload":{"width":10,"height":10}}',
+        '{"id":44,"cmd":"system_settings","payload":{}}',
     ];
     $expectedRejections = [43 => 'invalid window size'];
     $ok = 0;

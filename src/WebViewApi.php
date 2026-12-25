@@ -42,9 +42,13 @@ function typephp_webview_on_event(string $event_json): int
     $type = is_array($event) && isset($event['type']) ? (string)$event['type'] : '';
     webview_emit('window_event', $event_json);
     if ($type === 'close_requested') {
-        /* 关闭窗口时隐藏到托盘，取消原生关闭，保持程序与托盘运行。 */
-        webview_hide();
-        return 0;
+        /* 托盘启用时关闭窗口只隐藏到托盘；禁用托盘时允许真正退出，
+           避免窗口消失后没有托盘入口可以恢复。 */
+        if (typephp_settings_tray_enabled()) {
+            webview_hide();
+            return 0;
+        }
+        return 1;
     }
     return 1;
 }

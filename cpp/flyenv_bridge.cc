@@ -316,6 +316,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
             ".then(function(){return window.typephp.invoke('docker_logs',{target:';id'});})"
             ".then(function(){return window.typephp.invoke('docker_image_remove',{image:';rm -rf /'});})"
             ".then(function(){return window.typephp.invoke('databases',{});})"
+            ".then(function(){return window.typephp.invoke('system_settings',{});})"
             ".then(function(){return window.typephp.invoke('db_redis_info',{});})"
             ".then(function(){return window.typephp.invoke('db_redis_keys',{pattern:'*'});})"
             ".then(function(){return window.typephp.invoke('db_redis_get',{key:';BAD'});})"

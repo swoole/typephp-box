@@ -10,6 +10,7 @@
     'group3': ['系统与软件包', 'System & Packages'],
     'nav.app_info': ['概览', 'Overview'],
     'nav.logs': ['日志', 'Logs'],
+    'nav.system_settings': ['系统设置', 'System Settings'],
     'nav.php_list': ['PHP 版本', 'PHP Versions'],
     'nav.runtimes': ['语言运行时', 'Runtimes'],
     'nav.fpm_status': ['PHP-FPM', 'PHP-FPM'],
@@ -81,6 +82,11 @@
     'tray.show': ['显示窗口', 'Show Window'],
     'tray.quit': ['退出', 'Quit'],
     'tray.tooltip': ['TypePHP FlyEnv', 'TypePHP FlyEnv'],
+    'settings.desc': ['应用偏好设置，重启后保持生效', 'Application preferences, persisted across restarts'],
+    'settings.tray': ['启用系统托盘', 'Enable system tray'],
+    'settings.tray_hint': ['禁用后点击窗口关闭按钮将直接退出应用，且不再显示托盘图标', 'When disabled, closing the window exits the app and no tray icon is shown'],
+    'settings.tray_enable': ['启用托盘', 'Enable tray'],
+    'settings.tray_disable': ['禁用托盘', 'Disable tray'],
     'empty.no_runtime': ['没有匹配的语言运行时', 'No matching language runtimes'],
     'empty.no_php': ['没有匹配的 PHP 安装', 'No matching PHP installations'],
     'empty.no_ext': ['没有匹配的扩展', 'No matching extensions'],
@@ -258,6 +264,7 @@
   var dockerLogLines = 200;
   var dockerLogFilter = '';
   var dockerPruneConfirm = '';
+  var settingsData = null;
   var dbData = null;
   var dbRedisInfo = null;
   var dbRedisKeys = null;
@@ -351,7 +358,8 @@
         if (window.typephp && window.typephp.invoke) {
           window.typephp.invoke('lang_set', {lang: lang}).catch(function () {});
         }
-        if (window.typephp && window.typephp.tray) {
+        if (window.typephp && window.typephp.tray
+            && (!settingsData || settingsData.tray_enabled)) {
           window.typephp.tray.set({
             tooltip: t('tray.tooltip'),
             menu: [
@@ -1355,6 +1363,17 @@
       btn('tool', t('db.sql_run'), ' data-db-sql-run="1"') + '</div>' + resultBlock;
   }
 
+  function renderSettings(data) {
+    var enabled = !!(data.tray_enabled);
+    return '<div class="summary">' + icon('config', 'table-icon') + t('settings.desc') + '</div>' +
+      '<table class="detail"><tr><th>' + t('settings.tray') + '</th><td>' +
+      badge(enabled, enabled ? t('common.enabled') : t('common.disabled'), enabled ? 'on' : 'info') +
+      ' ' + btn('config', enabled ? t('settings.tray_disable') : t('settings.tray_enable'),
+        ' data-settings-tray="' + (enabled ? '0' : '1') + '"') +
+      '<br><span class="log-missing">' + t('settings.tray_hint') + '</span>' +
+      '</td></tr></table>';
+  }
+
   function renderDbTabs() {
     var tabs = [
       ['mysql', 'db.tab.mysql', 'mysql'],
@@ -1418,7 +1437,7 @@
   }
 
   function cmdPayload(cmd) {
-    var p = ['php_list', 'app_info', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
+    var p = ['php_list', 'app_info', 'system_settings', 'nginx_status', 'docker', 'systemd', 'apt', 'databases'].indexOf(cmd) >= 0 ? {} : payload();
     if (cmd === 'logs') {
       if (logSource) p.source = logSource;
       if (logCategory) p.category = logCategory;
@@ -1431,6 +1450,7 @@
     refreshSpin(false);
     iniData = data;
     if (current === 'app_info') panel.innerHTML = renderOverview(data);
+    else if (current === 'system_settings') panel.innerHTML = renderSettings(data);
     else if (current === 'php_list') panel.innerHTML = renderPhpList(data);
     else if (current === 'runtimes') panel.innerHTML = renderRuntimes(data);
     else if (current === 'extension_list') panel.innerHTML = renderExtensions(data);
@@ -1662,6 +1682,31 @@
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
       select(cmdBtn.getAttribute('data-cmd'));
+      return;
+    }
+    var trayToggle = e.target.closest('button[data-settings-tray]');
+    if (trayToggle) {
+      var enableTray = trayToggle.getAttribute('data-settings-tray') === '1';
+      trayToggle.disabled = true;
+      invoke('settings_set', {tray_enabled: enableTray}).then(function (res) {
+        settingsData = res;
+        if (enableTray) {
+          window.typephp.tray.set({
+            tooltip: t('tray.tooltip'),
+            show: true,
+            menu: [
+              {id: 'show', label: t('tray.show')},
+              {id: 'quit', label: t('tray.quit')}
+            ]
+          }).catch(function () {});
+        } else {
+          window.typephp.tray.hide().catch(function () {});
+        }
+        if (current === 'system_settings') panel.innerHTML = renderSettings(res);
+      }, function (err) {
+        showActionError(err.message);
+        trayToggle.disabled = false;
+      });
       return;
     }
     var dockerTab = e.target.closest('button[data-docker-view]');
@@ -2076,12 +2121,17 @@
     // Warm static caches in a detached child after the window is visible.
     invoke('warmup_start', {}).catch(function () {});
     if (window.typephp && window.typephp.tray) {
-      window.typephp.tray.set({
-        tooltip: t('tray.tooltip'),
-        menu: [
-          {id: 'show', label: t('tray.show')},
-          {id: 'quit', label: t('tray.quit')}
-        ]
+      invoke('system_settings', {}).then(function (res) {
+        settingsData = res;
+        if (!res.tray_enabled) return;
+        return window.typephp.tray.set({
+          tooltip: t('tray.tooltip'),
+          show: true,
+          menu: [
+            {id: 'show', label: t('tray.show')},
+            {id: 'quit', label: t('tray.quit')}
+          ]
+        });
       }).catch(function () {});
     }
   });

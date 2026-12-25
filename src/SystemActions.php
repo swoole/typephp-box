@@ -26,6 +26,7 @@ enum SystemActionId: string
     case DbRedisGet = 'db_redis_get';
     case DbRedisFlush = 'db_redis_flush';
     case DbSqliteInspect = 'db_sqlite_inspect';
+    case SettingsSet = 'settings_set';
 }
 
 function typephp_route_system_action(SystemActionId $id, array $payload): array
@@ -53,5 +54,6 @@ function typephp_route_system_action(SystemActionId $id, array $payload): array
         SystemActionId::DbRedisGet => typephp_db_redis_get($payload),
         SystemActionId::DbRedisFlush => typephp_db_redis_flush($payload),
         SystemActionId::DbSqliteInspect => typephp_db_sqlite_inspect($payload),
+        SystemActionId::SettingsSet => typephp_cmd_settings_set($payload),
     };
 }

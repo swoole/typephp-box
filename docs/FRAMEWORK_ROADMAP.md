@@ -120,11 +120,12 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过 `env MYSQL_PWD=...` / `env PGPASSWORD=...` 在 `timeout` 内部传递且仅存于前端内存，不落盘、不缓存。数据库页按 MySQL / Redis / PostgreSQL / SQLite tab 过滤实例与操作面板，不单独列出 Docker 容器清单，而是根据运行中容器发布的宿主端口为 MySQL / Redis 实例标注「宿主机」或「容器」部署。
 - 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键与深度链接仍按 §5 保持本期不做。
 - 单实例：`webview_single_instance_acquire()` 在 `php_webview_open()` 中保证同一用户会话只存在一个应用窗口与托盘图标，第二次启动唤醒已有窗口并退出；单命令 IPC、headless 自检与缓存预热不受影响。
+- 系统设置页：`system_settings` 读取、`settings_set` 更新 `~/.typephp/flyenv-settings.json` 中的 `tray_enabled`（默认启用）；禁用托盘时立即隐藏托盘图标、不再自动创建，点击窗口关闭按钮允许真正退出而不是隐藏到无托盘入口。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=41 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=42 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
@@ -149,6 +150,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 后台线程 `webview_emit` 事件能在前端 `window.typephp.on()` 收到；早期事件在桥接脚本就绪后回放
 - [ ] 点击窗口关闭按钮后窗口隐藏到托盘、进程与托盘图标均保留；托盘左键恢复并聚焦窗口，托盘菜单「退出」真正退出；窗口尺寸/位置/最大化状态在重启后恢复
 - [ ] 重复双击启动应用时只保留一个窗口与一个托盘图标，第二个进程唤醒已有窗口（包括已隐藏到托盘的状态）并退出，输出 `SINGLE_INSTANCE=existing`
+- [ ] 系统设置页可关闭/启用系统托盘，切换立即生效并重启后保持：禁用时无托盘图标、点击窗口关闭按钮直接退出；重新启用后托盘图标与菜单恢复正常
 - [ ] 原生 `open` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
 - [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）
