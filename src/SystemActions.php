@@ -26,6 +26,11 @@ enum SystemActionId: string
     case DbRedisGet = 'db_redis_get';
     case DbRedisFlush = 'db_redis_flush';
     case DbSqliteInspect = 'db_sqlite_inspect';
+    case DbCredentialsSave = 'db_credentials_save';
+    case DbCredentialsGet = 'db_credentials_get';
+    case DbMysqlConnect = 'db_mysql_connect';
+    case DbMysqlTables = 'db_mysql_tables';
+    case DbMysqlRows = 'db_mysql_rows';
     case SettingsSet = 'settings_set';
 }
 
@@ -54,6 +59,11 @@ function typephp_route_system_action(SystemActionId $id, array $payload): array
         SystemActionId::DbRedisGet => typephp_db_redis_get($payload),
         SystemActionId::DbRedisFlush => typephp_db_redis_flush($payload),
         SystemActionId::DbSqliteInspect => typephp_db_sqlite_inspect($payload),
+        SystemActionId::DbCredentialsSave => typephp_db_credentials_save($payload),
+        SystemActionId::DbCredentialsGet => typephp_db_credentials_get($payload),
+        SystemActionId::DbMysqlConnect => typephp_db_mysql_connect($payload),
+        SystemActionId::DbMysqlTables => typephp_db_mysql_tables($payload),
+        SystemActionId::DbMysqlRows => typephp_db_mysql_rows($payload),
         SystemActionId::SettingsSet => typephp_cmd_settings_set($payload),
     };
 }

@@ -335,6 +335,17 @@ td.action .mini-btn { opacity: 1; }
   text-decoration-color: var(--border);
 }
 .link-btn:hover { color: var(--accent); text-decoration-color: var(--accent); }
+.table-scroll {
+  max-height: 380px;
+  overflow: auto;
+  border-top: 1px solid var(--border-soft);
+}
+.table-scroll td {
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .raw-output {
   margin: 0;
   padding: 14px 18px;

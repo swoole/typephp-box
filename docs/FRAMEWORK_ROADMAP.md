@@ -117,7 +117,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 资源与安全：`typephp://asset/<项目根相对路径>` 由三端 URI scheme handler 通过 `typephp_asset_read()` 读取内嵌归档（已用于 `ui/` 图标与资源）；`webview_set_csp()` 在 `webview_set_html()` 注入 CSP meta；`Router.php` 校验命令白名单与 origin；`window_navigate`、`window_close` 命令受白名单约束。
 - 托盘/剪贴板/通知：三端实现 `webview_tray_*`、`webview_clipboard_*`、`webview_notify`，C 回调经 `typephp_on_tray_event()` 推送 `tray_event`；前端 `window.typephp.tray/clipboard/notify` 封装，启动时自动创建托盘图标与「显示窗口 / 退出」菜单，语言切换时刷新菜单文案。
 - 异步作业事件推送：`cpp/flyenv_bridge.cc` 的监听线程扫描 `flyenv-jobs/*.done` 并调用 `webview_emit("async_job_done")`；桥接层缓冲早期事件，前端收到后立刻拉取 `async_job_status`，保留 5 秒轮询兜底。`package_inventory`、`service_inventory`、`docker_inventory` 三类慢读取走同一协议。
-- 数据库只读查询：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过 `env MYSQL_PWD=...` / `env PGPASSWORD=...` 在 `timeout` 内部传递且仅存于前端内存，不落盘、不缓存。数据库页按 MySQL / Redis / PostgreSQL / SQLite tab 过滤实例与操作面板，不单独列出 Docker 容器清单，而是根据运行中容器发布的宿主端口为 MySQL / Redis 实例标注「宿主机」或「容器」部署。
+- 数据库只读查询与 MySQL 连接浏览：新增 `db_sql_tables` / `db_sql_schema` / `db_sql_query`，仅允许本机回环地址的 MySQL/PostgreSQL 单条只读语句；密码通过 `env MYSQL_PWD=...` / `env PGPASSWORD=...` 在 `timeout` 内部传递，默认仅存于前端内存。用户点击「保存账号密码」后经 `db_credentials_save` 持久化到 `~/.typephp/flyenv-db-credentials.json`（权限 0600），启动时由 `db_credentials_get` 回填表单；「连接」执行 `db_mysql_connect`（`SELECT VERSION()` + `SHOW DATABASES` + `SHOW TABLES` + 首表前 50 行），可通过下拉框切换数据库与表，分别调用 `db_mysql_tables` / `db_mysql_rows` 自动刷新表列表与记录表格。数据库页按 MySQL / Redis / PostgreSQL / SQLite tab 过滤实例与操作面板，不单独列出 Docker 容器清单，而是根据运行中容器发布的宿主端口为 MySQL / Redis 实例标注「宿主机」或「容器」部署。
 - 窗口状态持久化：`window_state_save` 将位置/尺寸/最大化状态写入 `~/.typephp/flyenv-window`，启动时由 `webview_set_initial_geometry()` 恢复；全局快捷键与深度链接仍按 §5 保持本期不做。
 - 单实例：`webview_single_instance_acquire()` 在 `php_webview_open()` 中保证同一用户会话只存在一个应用窗口与托盘图标，第二次启动唤醒已有窗口并退出；单命令 IPC、headless 自检与缓存预热不受影响。
 - 系统设置页：`system_settings` 读取、`settings_set` 更新 `~/.typephp/flyenv-settings.json` 中的 `tray_enabled`（默认启用）；禁用托盘时立即隐藏托盘图标、不再自动创建，点击窗口关闭按钮允许真正退出而不是隐藏到无托盘入口。
@@ -126,14 +126,14 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=42 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=45 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
 - `typephp://asset/ui/style.css` 能读取内嵌资源；CSP meta 出现在加载的 HTML 中；白名单外命令与非法 origin 被拒绝。
 - 托盘图标在桌面可见，左键恢复窗口、右键菜单「显示窗口 / 退出」正常触发 `tray_event`；点击窗口关闭按钮仅隐藏窗口到托盘、程序不退出，托盘菜单「退出」才真正退出并回收后台 worker；剪贴板读写往返一致；通知在通知中心/气球提示可见。
 - 包管理/服务/Docker 后台作业完成即通过 `async_job_done` 触发刷新，无需等待 5 秒轮询；窗口关闭后本进程启动的 worker 进程与作业文件被回收。
-- 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝，凭证不落盘。
+- 窗口位置/尺寸/最大化状态在重启后恢复；MySQL/PostgreSQL 只读查询与表结构浏览仅允许本机回环地址，写语句被拒绝；未点击「保存账号密码」时凭证不落盘，点击后仅写入权限 0600 的用户目录文件。MySQL 页点击「连接」后显示版本、数据库与数据表下拉框以及首表记录，切换数据库自动刷新全部表并显示首表记录，切换表显示对应记录。
 - 重复启动应用只保留一个窗口和一个托盘图标，第二个进程唤醒已有窗口（含隐藏到托盘/最小化状态）后退出；单命令 IPC、headless 自检与缓存预热不被单实例锁拦截。
 
 其中 headless 自检覆盖资源读取、路径穿越防护、命令/origin 白名单与新增 IPC 命令的允许/无头降级；事件推送、关闭拦截、原生对话框、托盘、剪贴板与通知的实际桌面交互行为需在各平台 GUI 中按 §8 人工确认。

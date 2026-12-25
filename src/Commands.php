@@ -350,6 +350,9 @@ function typephp_ipc_selftest(): string
         '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
         '{"id":43,"cmd":"window_state_save","payload":{"width":10,"height":10}}',
         '{"id":44,"cmd":"system_settings","payload":{}}',
+        '{"id":45,"cmd":"db_credentials_get","payload":{"engine":"mysql"}}',
+        '{"id":46,"cmd":"db_mysql_rows","payload":{"engine":"mysql","table":"bad;table"}}',
+        '{"id":47,"cmd":"db_mysql_tables","payload":{"engine":"mysql","host":"evil.example"}}',
     ];
     $expectedRejections = [43 => 'invalid window size'];
     $ok = 0;

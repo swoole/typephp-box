@@ -379,7 +379,7 @@ function typephp_db_sql_is_readonly(string $sql): bool
 }
 
 /** Execute one read-only SQL statement via the local CLI using a temp SQL file. */
-function typephp_db_sql_exec(array $target, string $sql): array
+function typephp_db_sql_exec(array $target, string $sql, bool $withHeader = false): array
 {
     $sqlFile = typephp_home_dir() . '/.typephp/flyenv-sql-' . getmypid() . '.sql';
     if (file_put_contents($sqlFile, $sql, LOCK_EX) === false) {
@@ -397,7 +397,8 @@ function typephp_db_sql_exec(array $target, string $sql): array
             . escapeshellarg($target['database']);
     }
     if ($engine === 'mysql') {
-        $args .= ' --batch --skip-column-names < ' . escapeshellarg($sqlFile) . ' 2>&1';
+        $args .= ' --batch' . ($withHeader ? '' : ' --skip-column-names')
+            . ' < ' . escapeshellarg($sqlFile) . ' 2>&1';
         $env = 'MYSQL_PWD';
     } else {
         $args .= ' -X -A -t -f ' . escapeshellarg($sqlFile) . ' 2>&1';
@@ -460,4 +461,236 @@ function typephp_cmd_db_sql(array $payload, string $action): array
         : "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = '"
             . $table . "' ORDER BY ordinal_position";
     return typephp_db_sql_exec($target, $sql);
+}
+
+/** Credentials are persisted only in the current user's home with 0600 permissions. */
+function typephp_db_credentials_path(): string
+{
+    return typephp_home_dir() . '/.typephp/flyenv-db-credentials.json';
+}
+
+function typephp_db_credentials_load(): array
+{
+    $file = typephp_db_credentials_path();
+    if (!is_file($file)) {
+        return [];
+    }
+    $data = json_decode((string)file_get_contents($file), true);
+    return is_array($data) ? $data : [];
+}
+
+function typephp_db_credentials_save(array $payload): array
+{
+    $engine = isset($payload['engine']) ? (string)$payload['engine'] : 'mysql';
+    if ($engine !== 'mysql' && $engine !== 'postgres') {
+        return ['ok' => false, 'error' => 'unsupported database engine'];
+    }
+    $target = typephp_db_sql_target($payload, $engine);
+    if (!$target['ok']) {
+        return $target;
+    }
+    $all = typephp_db_credentials_load();
+    $all[$engine] = [
+        'host' => $target['host'],
+        'port' => $target['port'],
+        'user' => $target['user'],
+        'password' => $target['password'],
+        'database' => $target['database'],
+    ];
+    $file = typephp_db_credentials_path();
+    $json = (string)json_encode($all, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if (file_put_contents($file, $json, LOCK_EX) === false) {
+        return ['ok' => false, 'error' => 'cannot save credentials'];
+    }
+    @chmod($file, 0600);
+    return [
+        'ok' => true,
+        'saved' => true,
+        'engine' => $engine,
+        'host' => $target['host'],
+        'port' => $target['port'],
+        'user' => $target['user'],
+        'database' => $target['database'],
+    ];
+}
+
+function typephp_db_credentials_get(array $payload): array
+{
+    $engine = isset($payload['engine']) ? (string)$payload['engine'] : 'mysql';
+    $all = typephp_db_credentials_load();
+    $saved = isset($all[$engine]) && is_array($all[$engine]) ? $all[$engine] : [];
+    return [
+        'ok' => true,
+        'engine' => $engine,
+        'credentials' => [
+            'host' => isset($saved['host']) ? (string)$saved['host'] : '',
+            'port' => isset($saved['port']) ? (string)$saved['port'] : '',
+            'user' => isset($saved['user']) ? (string)$saved['user'] : '',
+            'password' => isset($saved['password']) ? (string)$saved['password'] : '',
+            'database' => isset($saved['database']) ? (string)$saved['database'] : '',
+        ],
+    ];
+}
+
+/** Saved credentials fill in fields omitted from an explicit IPC payload. */
+function typephp_db_sql_saved_target(array $payload, string $engine): array
+{
+    $all = typephp_db_credentials_load();
+    $saved = isset($all[$engine]) && is_array($all[$engine]) ? $all[$engine] : [];
+    foreach (['host', 'port', 'user', 'password', 'database'] as $key) {
+        if (!array_key_exists($key, $payload) && isset($saved[$key])) {
+            $payload[$key] = $saved[$key];
+        }
+    }
+    return typephp_db_sql_target($payload, $engine);
+}
+
+function typephp_db_sql_lines(string $output): array
+{
+    $items = [];
+    foreach (explode("\n", trim($output)) as $line) {
+        $name = trim($line);
+        if ($name !== '' && strlen($name) <= 64
+            && preg_match('/^[A-Za-z_][A-Za-z0-9_.$-]*$/D', $name) === 1) {
+            $items[] = $name;
+        }
+    }
+    return $items;
+}
+
+/** Run one read-only SELECT and parse mysql's tab-separated header and rows. */
+function typephp_db_sql_rows(array $target, string $sql): array
+{
+    $res = typephp_db_sql_exec($target, $sql, true);
+    if (!$res['ok']) {
+        return $res;
+    }
+    $lines = explode("\n", trim((string)$res['output']));
+    $header = count($lines) > 0 ? trim((string)$lines[0]) : '';
+    $columns = $header !== '' ? explode("\t", $header) : [];
+    $rows = [];
+    for ($i = 1; $i < count($lines); $i++) {
+        if (trim((string)$lines[$i]) === '') {
+            continue;
+        }
+        $rows[] = explode("\t", (string)$lines[$i]);
+        if (count($rows) >= 50) {
+            break;
+        }
+    }
+    return [
+        'ok' => true,
+        'columns' => $columns,
+        'rows' => $rows,
+        'row_count' => count($rows),
+    ];
+}
+
+function typephp_db_mysql_quote_table(string $table): string
+{
+    return '`' . str_replace('`', '``', $table) . '`';
+}
+
+/** Connect, list databases, auto-load all tables and the first table's rows. */
+function typephp_db_mysql_connect(array $payload): array
+{
+    $target = typephp_db_sql_saved_target($payload, 'mysql');
+    if (!$target['ok']) {
+        return $target;
+    }
+    $target['engine'] = 'mysql';
+    $version = typephp_db_sql_exec($target, 'SELECT VERSION()');
+    if (!$version['ok']) {
+        return ['ok' => false, 'error' => trim((string)$version['output']) !== ''
+            ? trim((string)$version['output']) : 'mysql connection failed'];
+    }
+    $dbRes = typephp_db_sql_exec($target, 'SHOW DATABASES');
+    if (!$dbRes['ok']) {
+        return $dbRes;
+    }
+    $databases = typephp_db_sql_lines((string)$dbRes['output']);
+    $database = $target['database'];
+    if ($database === '' && count($databases) > 0) {
+        $system = ['information_schema', 'mysql', 'performance_schema', 'sys'];
+        foreach ($databases as $candidate) {
+            if (!in_array($candidate, $system, true)) {
+                $database = $candidate;
+                break;
+            }
+        }
+        if ($database === '') {
+            $database = $databases[0];
+        }
+    }
+    $result = [
+        'ok' => true,
+        'version' => trim((string)$version['output']),
+        'databases' => $databases,
+        'database' => $database,
+        'tables' => [],
+        'table' => '',
+        'columns' => [],
+        'rows' => [],
+        'row_count' => 0,
+    ];
+    if ($database === '') {
+        return $result;
+    }
+    $target['database'] = $database;
+    $tables = typephp_db_mysql_tables($target);
+    if (!$tables['ok']) {
+        return $tables;
+    }
+    $result['tables'] = $tables['tables'];
+    if (count($result['tables']) > 0) {
+        $result['table'] = $result['tables'][0];
+        $target['table'] = $result['table'];
+        $rows = typephp_db_mysql_rows($target);
+        if ($rows['ok']) {
+            $result['columns'] = $rows['columns'];
+            $result['rows'] = $rows['rows'];
+            $result['row_count'] = $rows['row_count'];
+        } else {
+            $result['error'] = $rows['error'] ?? 'cannot read table rows';
+        }
+    }
+    return $result;
+}
+
+function typephp_db_mysql_tables(array $payload): array
+{
+    $target = typephp_db_sql_saved_target($payload, 'mysql');
+    if (!$target['ok']) {
+        return $target;
+    }
+    $target['engine'] = 'mysql';
+    $res = typephp_db_sql_exec($target, 'SHOW TABLES');
+    if (!$res['ok']) {
+        return $res;
+    }
+    return [
+        'ok' => true,
+        'database' => $target['database'],
+        'tables' => typephp_db_sql_lines((string)$res['output']),
+    ];
+}
+
+function typephp_db_mysql_rows(array $payload): array
+{
+    $target = typephp_db_sql_saved_target($payload, 'mysql');
+    if (!$target['ok']) {
+        return $target;
+    }
+    $target['engine'] = 'mysql';
+    $table = isset($payload['table']) ? trim((string)$payload['table']) : '';
+    if ($table === '' || preg_match('/^[A-Za-z_][A-Za-z0-9_.$-]{0,63}$/D', $table) !== 1) {
+        return ['ok' => false, 'error' => 'invalid table name'];
+    }
+    $res = typephp_db_sql_rows($target, 'SELECT * FROM ' . typephp_db_mysql_quote_table($table) . ' LIMIT 50');
+    if (!$res['ok']) {
+        return $res;
+    }
+    $res['database'] = $target['database'];
+    $res['table'] = $table;
+    return $res;
 }
