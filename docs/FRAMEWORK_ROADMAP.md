@@ -147,7 +147,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 概览页显示 CPU、内存、磁盘、网络、uptime、load（无 load 概念的平台隐藏）、uname、系统发行版；语言徽章渐进加载，切页返回命中缓存不长时间空白
 - [ ] 明亮 / 暗黑主题切换立即生效并在重启后保持；中文 / 英文切换即时刷新界面文案与托盘菜单
 - [ ] 选中 PHP 版本后持久化保存，重启应用自动切回该版本
-- [ ] 点击 PHP 扩展展示 `php --ri <ext>` 详情；php.ini 与 PHP-FPM 配置项读取、编辑与保存正常；PHP-FPM 启停按权限执行并有清晰结果提示
+- [ ] PHP 扩展与 php.ini 不作为主菜单项，而是在 PHP 版本详情子页面中按所选 PHP 管理：可浏览/启停扩展、查看 `php --ri <ext>` 详情，读取、编辑与保存对应 PHP 的 php.ini；PHP-FPM 配置项保存与启停按权限执行并有清晰结果提示
 - [ ] 日志页可分别查看 PHP error log、PHP-FPM log 与 Nginx log；Nginx 仅展示信息（启停需 root，本期不做）
 - [ ] 包管理 / 服务 / Docker 清单由 `async_job_done` 事件触发即时刷新，无需等待 5 秒轮询兜底；容器日志与镜像清理、Docker 启动/停止操作响应正确
 - [ ] 数据库页可浏览 Redis、SQLite 与本机回环 MySQL / PostgreSQL 的表列表、Schema 与只读查询结果；写语句与非回环地址被拒绝，凭证仅存前端内存不落盘

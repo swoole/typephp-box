@@ -5,6 +5,8 @@
 enum ActionId: string
 {
     case PhpDetail = 'php_detail';
+    case ExtensionList = 'extension_list';
+    case PhpIniGet = 'phpini_get';
     case ExtensionToggle = 'extension_toggle';
     case PhpIniSet = 'phpini_set';
     case ExtensionDetail = 'extension_detail';
@@ -24,6 +26,8 @@ function typephp_route_action(ActionId $id, array $payload): array
 
     return match ($id) {
         ActionId::PhpDetail => typephp_action_php_detail($install),
+        ActionId::ExtensionList => typephp_cmd_extension_list($payload),
+        ActionId::PhpIniGet => typephp_cmd_php_ini($payload),
         ActionId::ExtensionToggle => typephp_action_extension_toggle($install, $payload),
         ActionId::PhpIniSet => typephp_action_php_ini_set($install, $payload),
         ActionId::ExtensionDetail => typephp_action_extension_detail($install, $payload),

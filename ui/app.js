@@ -7,9 +7,8 @@
     'group0': ['系统', 'System'],
     'group1': ['语言与运行时', 'Languages & Runtimes'],
     'group2': ['服务', 'Services'],
-    'group3': ['扩展与配置', 'Extensions & Config'],
-    'group4': ['运行时库', 'Runtime Libraries'],
-    'group5': ['系统与软件包', 'System & Packages'],
+    'group3': ['运行时库', 'Runtime Libraries'],
+    'group4': ['系统与软件包', 'System & Packages'],
     'nav.app_info': ['概览', 'Overview'],
     'nav.logs': ['日志', 'Logs'],
     'nav.php_list': ['PHP 版本', 'PHP Versions'],
@@ -31,9 +30,8 @@
     'tab.version': ['Version', 'Version'],
     'tab.fpm': ['FPM', 'FPM'],
     'tab.nginx': ['Nginx', 'Nginx'],
-    'tab.extensions': ['Extensions', 'Extensions'],
-    'tab.phpini': ['php.ini', 'php.ini'],
     'tab.logs': ['Logs', 'Logs'],
+    'detail.overview': ['基本信息', 'Overview'],
     'common.refresh': ['刷新', 'Refresh'],
     'common.details': ['详情', 'Details'],
     'common.save': ['Save', 'Save'],
@@ -296,6 +294,8 @@
   var runtimesData = null;
   var runtimesFilter = '';
   var panel = document.getElementById('panel');
+  var detailTabs = document.getElementById('detail-tabs');
+  var PHP_DETAIL_CMDS = ['php_detail', 'extension_list', 'phpini_get'];
   var themeToggle = document.getElementById('theme-toggle');
   var langToggle = document.getElementById('lang-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
@@ -341,8 +341,10 @@
         ? t('theme.dark') : t('theme.light');
     }
     if (typeof title !== 'undefined' && title && typeof current !== 'undefined') {
-      var navBtn = document.querySelector('#nav button[data-cmd="' + current + '"] .nav-label');
+      var navCmd = PHP_DETAIL_CMDS.indexOf(current) >= 0 ? 'php_list' : current;
+      var navBtn = document.querySelector('#nav button[data-cmd="' + navCmd + '"] .nav-label');
       if (navBtn) title.textContent = navBtn.textContent;
+      syncDetailTabs(current);
     }
     if (persist !== false) {
       try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
@@ -665,7 +667,37 @@
   function selectInstall(path) {
     selectedPath = path;
     updateSelector();
+    syncDetailTabs(current);
     invoke('selection_set', {path: path}).catch(function () {});
+  }
+
+  function syncDetailTabs(cmd) {
+    if (!detailTabs) return;
+    if (PHP_DETAIL_CMDS.indexOf(cmd) < 0) {
+      detailTabs.classList.remove('visible');
+      detailTabs.innerHTML = '';
+      return;
+    }
+    var tabs = [
+      ['php_detail', 'detail.overview', ''],
+      ['phpini_get', 'nav.phpini_get', 'config'],
+      ['extension_list', 'nav.extension_list', 'extend']
+    ];
+    var html = tabs.map(function (tab) {
+      var active = cmd === tab[0] ? ' active' : '';
+      return '<button class="sub-tab' + active + '" data-detail-tab="' + tab[0] + '">' +
+        (tab[2] ? icon(tab[2]) : '') + t(tab[1]) + '</button>';
+    }).join('');
+    var selected = null;
+    for (var i = 0; i < installs.length; i++) {
+      if (installs[i].path === selectedPath) { selected = installs[i]; break; }
+    }
+    if (selected) {
+      html += '<span class="sub-tab-version">' + esc(selected.name) + ' · ' +
+        esc(selected.version) + '</span>';
+    }
+    detailTabs.innerHTML = html;
+    detailTabs.classList.add('visible');
   }
 
   function renderOverview(data) {
@@ -1437,6 +1469,7 @@
 
   function load(cmd, force) {
     current = cmd;
+    syncDetailTabs(cmd);
     refreshSpin(true);
     if (cmd !== 'apt' && cmd !== 'systemd' && cmd !== 'docker') stopAsyncPoll(cmd);
     if (cmd === 'apt') {
@@ -1481,13 +1514,14 @@
 
   function select(cmd, label) {
     stopAsyncPoll(current);
+    var navCmd = PHP_DETAIL_CMDS.indexOf(cmd) >= 0 ? 'php_list' : cmd;
     nav.querySelectorAll('button').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-cmd') === cmd);
+      b.classList.toggle('active', b.getAttribute('data-cmd') === navCmd);
     });
     document.querySelectorAll('.tabs .tab').forEach(function (b) {
-      b.classList.toggle('active', b.getAttribute('data-cmd') === cmd);
+      b.classList.toggle('active', b.getAttribute('data-cmd') === navCmd);
     });
-    var navBtn = document.querySelector('#nav button[data-cmd="' + cmd + '"] .nav-label');
+    var navBtn = document.querySelector('#nav button[data-cmd="' + navCmd + '"] .nav-label');
     title.textContent = label || (navBtn ? navBtn.textContent : cmd);
     load(cmd);
   }
@@ -1500,6 +1534,13 @@
   document.querySelectorAll('.tabs .tab').forEach(function (btn) {
     btn.addEventListener('click', function () { select(btn.getAttribute('data-cmd')); });
   });
+
+  if (detailTabs) {
+    detailTabs.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-detail-tab]');
+      if (btn) select(btn.getAttribute('data-detail-tab'));
+    });
+  }
 
   if (selector) {
     selector.addEventListener('change', function () {
@@ -2036,14 +2077,14 @@
     if (phpDetail) {
       selectInstall(phpDetail.getAttribute('data-php-detail'));
       updateSelector();
-      select('php_detail', 'PHP Detail');
+      select('php_detail', t('nav.php_list'));
       return;
     }
     var row = e.target.closest('tr[data-path]');
     if (row) {
       selectInstall(row.getAttribute('data-path'));
       updateSelector();
-      select('php_detail', 'PHP Detail');
+      select('php_detail', t('nav.php_list'));
     }
   });
 

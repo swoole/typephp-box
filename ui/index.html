@@ -22,8 +22,6 @@
       <button class="tab active" data-cmd="php_list" data-i18n="tab.version">Version</button>
       <button class="tab" data-cmd="fpm_status" data-i18n="tab.fpm">FPM</button>
       <button class="tab" data-cmd="nginx_status" data-i18n="tab.nginx">Nginx</button>
-      <button class="tab" data-cmd="extension_list" data-i18n="tab.extensions">Extensions</button>
-      <button class="tab" data-cmd="phpini_get" data-i18n="tab.phpini">php.ini</button>
       <button class="tab" data-cmd="logs" data-i18n="tab.logs">Logs</button>
     </div>
     <div class="header-right">
@@ -37,6 +35,7 @@
       <div class="card-title"><!--ICON:module-icon--><h1 id="title">概览</h1><select id="install-select"></select></div>
       <span id="card-refresh" class="refresh-btn" title="刷新当前页面"><!--ICON:icon_refresh--></span>
     </div>
+    <div id="detail-tabs" class="sub-tabs"></div>
     <div id="panel"></div>
   </section>
 </main>
