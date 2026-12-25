@@ -16,9 +16,11 @@ embedded-files:
 
 # macOS / WKWebView (AppKit). No third-party GUI dependencies.
 # Build on macOS with Xcode Command Line Tools installed:
-#   tpc project.macos.yml --job 1
-# Run with the same 35-step IPC self-test used on Linux:
-#   TYPEPHP_WEBVIEW_SELFTEST=1 ./typephp-flyenv
+#   bash scripts/package-macos.sh
+# Direct double-click on the Unix binary opens Terminal.app; launch the
+# generated "dist/TypePHP FlyEnv.app" bundle instead (open "dist/TypePHP FlyEnv.app").
+# Run the headless IPC self-test with:
+#   TYPEPHP_IPC_SELFTEST=1 ./typephp-flyenv
 cxx-flags:
   - -Wall
   - -pthread

@@ -15,3 +15,5 @@
 /phpx.dll
 /php8ts.dll
 /libmpdec++-4.0.1.dll
+/.build/
+/dist/

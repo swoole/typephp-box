@@ -164,7 +164,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 ### 8.3 macOS（WKWebView + AppKit）
 
-- [ ] WKWebView 首屏渲染正常，启动无卡死或白屏；无需额外运行依赖即可启动
+- [ ] 通过 `scripts/package-macos.sh` 生成 `TypePHP FlyEnv.app`，双击或 `open` 启动为普通 GUI 应用，不弹出 Terminal.app；WKWebView 首屏渲染正常，无卡死或白屏
 - [ ] launchd 服务列表与 Homebrew 包列表异步加载，点击不卡死、不阻塞 UI 渲染
 - [ ] `NSStatusItem` 菜单栏图标与 `NSMenu` 菜单可见，中英文文案切换后菜单立即刷新
 - [ ] `NSUserNotification` 通知在系统通知中心可见；若系统版本或权限限制导致不显示，记录系统设置项与降级表现
