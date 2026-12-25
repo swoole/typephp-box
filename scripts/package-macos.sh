@@ -10,20 +10,37 @@ fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TPC="${TPC:-$ROOT/../compiler/bin/tpc.php}"
-PHP_BIN="${PHP_BIN:-php}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/.build/macos}"
 OUT="${1:-$ROOT/dist/TypePHP FlyEnv.app}"
 BIN="$OUT/Contents/MacOS/typephp-flyenv"
+
+# 编译器需要带 libphp.dylib/libphp.a 的宿主 PHP；Homebrew 的 php 通常不带嵌入库。
+if [ -z "${PHP_BIN:-}" ]; then
+    for candidate in "$HOME"/.phpbrew/php/*/bin/php; do
+        if [ -f "$(dirname "$(dirname "$candidate")")/lib/libphp.dylib" ]; then
+            PHP_BIN="$candidate"
+            PHP_VERSION="$(basename "$(dirname "$(dirname "$candidate")")" | sed -E 's/^php-([0-9]+\.[0-9]+).*/\1/')"
+            break
+        fi
+    done
+    PHP_BIN="${PHP_BIN:-$(command -v php)}"
+fi
 
 if [ ! -f "$TPC" ]; then
     echo "找不到 TypePHP 编译器: $TPC（可用 TPC=... 覆盖）" >&2
     exit 1
 fi
 
+PHP_VERSION_ARGS=()
+if [ -n "${PHP_VERSION:-}" ]; then
+    PHP_VERSION_ARGS=(--php-version "$PHP_VERSION")
+fi
+
 mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources" "$OUT/Contents/Frameworks" "$BUILD_DIR"
 
+echo "使用 PHP: $PHP_BIN ${PHP_VERSION_ARGS[*]}"
 "$PHP_BIN" -n "$TPC" "$ROOT/project.macos.yml" --job 1 --no-color \
-    --build-dir "$BUILD_DIR" -o "$BIN"
+    "${PHP_VERSION_ARGS[@]}" --build-dir "$BUILD_DIR" -o "$BIN"
 
 cat > "$OUT/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
