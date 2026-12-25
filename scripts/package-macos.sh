@@ -31,6 +31,20 @@ if [ ! -f "$TPC" ]; then
     exit 1
 fi
 
+# 编译器需要带 libphpx.dylib / libphpx.a 的 phpx 安装；自动探测常见位置。
+if [ -z "${PHPX_HOME:-}" ]; then
+    for candidate in "$ROOT"/../phpx "$HOME"/workspace/phpx \
+                     "$ROOT"/../compiler/vendor/swoole/phpx; do
+        if [ -f "$candidate/lib/libphpx.dylib" ] || [ -f "$candidate/lib/libphpx.a" ]; then
+            PHPX_HOME="$candidate"
+            break
+        fi
+    done
+fi
+if [ -n "${PHPX_HOME:-}" ]; then
+    export PHPX_HOME
+fi
+
 PHP_VERSION_ARGS=()
 if [ -n "${PHP_VERSION:-}" ]; then
     PHP_VERSION_ARGS=(--php-version "$PHP_VERSION")
