@@ -28,6 +28,21 @@ function typephp_dispatch(string $request_json): string
             }
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['theme' => $theme]]);
         }
+        if ($cmd === 'lang_set') {
+            $lang = isset($payload['lang']) && $payload['lang'] === 'en' ? 'en' : 'zh';
+            $dir = typephp_home_dir() . '/.typephp';
+            if (!is_dir($dir)) {
+                mkdir($dir, 0755, true);
+            }
+            $file = $dir . '/flyenv-lang';
+            if (is_dir($dir)) {
+                file_put_contents($file, $lang, LOCK_EX);
+            }
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['lang' => $lang]]);
+        }
+        if ($cmd === 'warmup_start') {
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => typephp_warmup_start()]);
+        }
         if ($cmd === 'selection_set') {
             $path = isset($payload['path']) ? (string)$payload['path'] : '';
             $ok = typephp_save_install_path($path);

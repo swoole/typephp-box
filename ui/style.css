@@ -143,6 +143,19 @@ body {
 .header-right { display: flex; align-items: center; flex: none; }
 .header-right .icon { width: 20px; height: 20px; cursor: pointer; opacity: .85; }
 .header-right .icon:hover { opacity: 1; }
+.lang-toggle {
+  background: var(--sidebar);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 6px 10px;
+  margin-right: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lang-toggle:hover { background: var(--hover); border-color: var(--accent); color: var(--accent); }
 .theme-toggle {
   background: var(--sidebar);
   color: var(--text);

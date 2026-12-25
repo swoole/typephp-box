@@ -1,4 +1,238 @@
 (function () {
+  // [zh-CN, English] pairs; applyLang() updates both static DOM nodes and views.
+  var I18N = {
+    'lang.toggle': ['EN', '中文'],
+    'theme.dark': ['暗黑', 'Dark'],
+    'theme.light': ['明亮', 'Light'],
+    'group0': ['系统', 'System'],
+    'group1': ['语言与运行时', 'Languages & Runtimes'],
+    'group2': ['服务', 'Services'],
+    'group3': ['扩展与配置', 'Extensions & Config'],
+    'group4': ['运行时库', 'Runtime Libraries'],
+    'group5': ['系统与软件包', 'System & Packages'],
+    'nav.app_info': ['概览', 'Overview'],
+    'nav.logs': ['日志', 'Logs'],
+    'nav.php_list': ['PHP 版本', 'PHP Versions'],
+    'nav.runtimes': ['语言运行时', 'Runtimes'],
+    'nav.fpm_status': ['PHP-FPM', 'PHP-FPM'],
+    'nav.nginx_status': ['Nginx', 'Nginx'],
+    'nav.extension_list': ['PHP 扩展', 'PHP Extensions'],
+    'nav.phpini_get': ['php.ini', 'php.ini'],
+    'nav.runtime_libs': ['libphp / libphpx', 'libphp / libphpx'],
+    'nav.swoole_status': ['Swoole', 'Swoole'],
+    'nav.docker': ['Docker', 'Docker'],
+    'nav.systemd': ['Systemd Service', 'Systemd Service'],
+    'nav.launchd': ['launchd 服务', 'launchd Services'],
+    'nav.windows_services': ['Windows 服务', 'Windows Services'],
+    'nav.apt': ['apt 包管理', 'apt Packages'],
+    'nav.homebrew': ['Homebrew 包管理', 'Homebrew Packages'],
+    'nav.winget': ['winget / 程序', 'winget / Apps'],
+    'nav.databases': ['数据库', 'Databases'],
+    'tab.version': ['Version', 'Version'],
+    'tab.fpm': ['FPM', 'FPM'],
+    'tab.nginx': ['Nginx', 'Nginx'],
+    'tab.extensions': ['Extensions', 'Extensions'],
+    'tab.phpini': ['php.ini', 'php.ini'],
+    'tab.logs': ['Logs', 'Logs'],
+    'common.refresh': ['刷新', 'Refresh'],
+    'common.details': ['详情', 'Details'],
+    'common.save': ['Save', 'Save'],
+    'common.cancel': ['Cancel', 'Cancel'],
+    'common.edit': ['Edit', 'Edit'],
+    'common.start': ['Start', 'Start'],
+    'common.stop': ['Stop', 'Stop'],
+    'common.restart': ['Restart', 'Restart'],
+    'common.enable': ['Enable', 'Enable'],
+    'common.disable': ['Disable', 'Disable'],
+    'common.remove': ['Remove', 'Remove'],
+    'common.install': ['Install', 'Install'],
+    'common.upgrade': ['Upgrade', 'Upgrade'],
+    'common.search': ['Search', 'Search'],
+    'common.logs': ['Logs', 'Logs'],
+    'common.system': ['System', 'System'],
+    'common.user': ['User', 'User'],
+    'common.error': ['错误', 'Error'],
+    'common.empty': ['暂无数据', 'No data'],
+    'common.search_placeholder': ['搜索…', 'Search…'],
+    'common.enabled': ['Enabled', 'Enabled'],
+    'common.disabled': ['Disabled', 'Disabled'],
+    'common.active': ['Active', 'Active'],
+    'common.commented': ['Commented', 'Commented'],
+    'common.running': ['Running', 'Running'],
+    'common.stopped': ['Stopped', 'Stopped'],
+    'common.yes': ['yes', 'yes'],
+    'common.no': ['no', 'no'],
+    'common.lines': ['{n} 行', '{n} lines'],
+    'common.master_pid': ['Master PID', 'Master PID'],
+    'common.config_test': ['Config Test', 'Config Test'],
+    'common.directive': ['Directive', 'Directive'],
+    'common.value': ['Value', 'Value'],
+    'common.state': ['State', 'State'],
+    'common.source': ['Source', 'Source'],
+    'common.action': ['Action', 'Action'],
+    'common.path': ['Path', 'Path'],
+    'common.version': ['Version', 'Version'],
+    'common.name': ['Name', 'Name'],
+    'common.package': ['Package', 'Package'],
+    'common.description': ['Description', 'Description'],
+    'common.installed': ['Installed', 'Installed'],
+    'common.candidate': ['Candidate', 'Candidate'],
+    'common.size': ['Size', 'Size'],
+    'common.library': ['Library', 'Library'],
+    'common.binary': ['Binary', 'Binary'],
+    'common.status': ['Status', 'Status'],
+    'common.container': ['Container', 'Container'],
+    'common.image': ['Image', 'Image'],
+    'common.ports': ['Ports', 'Ports'],
+    'common.unit': ['Unit', 'Unit'],
+    'common.load': ['Load', 'Load'],
+    'toast.saved': ['配置已保存', 'Configuration saved'],
+    'toast.ext_updated': ['扩展状态已更新', 'Extension state updated'],
+    'empty.no_runtime': ['没有匹配的语言运行时', 'No matching language runtimes'],
+    'empty.no_php': ['没有匹配的 PHP 安装', 'No matching PHP installations'],
+    'empty.no_ext': ['没有匹配的扩展', 'No matching extensions'],
+    'empty.no_env': ['无匹配环境变量', 'No matching environment variables'],
+    'empty.no_service': ['无匹配服务', 'No matching services'],
+    'empty.no_package': ['无匹配包', 'No matching packages'],
+    'empty.no_upgradable': ['无可升级包（如列表为空请先更新索引）', 'No upgradable packages (update the index if the list looks empty)'],
+    'empty.search_hint': ['输入关键词后点击 Search', 'Enter a keyword and click Search'],
+    'empty.no_db': ['未检测到数据库客户端或服务', 'No database clients or services detected'],
+    'empty.no_image': ['无镜像', 'No images'],
+    'empty.no_container': ['无容器', 'No containers'],
+    'empty.no_redis_key': ['无匹配 key', 'No matching keys'],
+    'empty.no_log': ['未发现日志文件', 'No log files found'],
+    'empty.no_match_line': ['(无匹配行)', '(no matching lines)'],
+    'empty.no_log_output': ['(无日志输出)', '(no log output)'],
+    'empty.empty_log': ['(空日志或未找到文件)', '(empty log or file not found)'],
+    'loading.title': ['正在加载', 'Loading'],
+    'loading.desc': ['正在读取模块数据…', 'Reading module data…'],
+    'loading.packages': ['正在读取软件包清单', 'Reading package inventory'],
+    'loading.services': ['正在读取服务列表', 'Reading service list'],
+    'loading.bg_packages': ['正在后台读取包管理数据…（每 5 秒轮询状态）', 'Reading package data in the background… (polling every 5 seconds)'],
+    'loading.bg_services': ['正在后台读取服务列表…（每 5 秒轮询状态）', 'Reading service list in the background… (polling every 5 seconds)'],
+    'loading.hint': ['数据较多，后台读取完成后会自动刷新列表', 'Large dataset; the list refreshes automatically when the background read completes'],
+    'loading.failed': ['加载失败', 'Loading failed'],
+    'loading.retry': ['重新加载', 'Reload'],
+    'loading.bg_failed': ['后台任务未完成', 'Background job did not finish'],
+    'loading.bg_failed_msg': ['后台任务失败: {msg}', 'Background job failed: {msg}'],
+    'loading.bg_poll_msg': ['轮询后台任务失败: {msg}', 'Background job polling failed: {msg}'],
+    'loading.bg_start_msg': ['启动后台任务失败: {msg}', 'Failed to start background job: {msg}'],
+    'overview.no_runtimes': ['未检测到已安装运行时', 'No installed runtimes detected'],
+    'overview.system': ['系统', 'System'],
+    'overview.memory': ['内存', 'Memory'],
+    'overview.php_installed': ['{n} 个已安装', '{n} installed'],
+    'overview.php_with_fpm': ['{n} 个安装带 FPM', '{n} with FPM'],
+    'overview.swoole_enabled': ['{n} 个安装已启用', '{n} enabled'],
+    'overview.log_sources': ['{n} 个日志来源', '{n} log sources'],
+    'overview.docker_desc': ['容器与镜像管理', 'Containers and images'],
+    'overview.service_desc': ['服务状态与启停', 'Service status and control'],
+    'overview.package_desc': ['软件包与升级管理', 'Packages and upgrades'],
+    'overview.db_desc': ['检测数据库客户端与服务', 'Detected database clients and services'],
+    'overview.env_count': ['{n} 项（敏感项已脱敏）', '{n} entries (sensitive values masked)'],
+    'overview.sys_details': ['系统详情 · 安装目录: ', 'System details · Install directory: '],
+    'overview.disk_mounts': ['磁盘挂载', 'Disk mounts'],
+    'overview.network_ifaces': ['网络接口（累计流量）', 'Network interfaces (cumulative traffic)'],
+    'overview.env_vars': ['环境变量（{n} 项 · 含 TOKEN/SECRET/KEY/PASS 等名称的值已脱敏）', 'Environment variables ({n} entries · values for TOKEN/SECRET/KEY/PASS etc. are masked)'],
+    'overview.env_filter': ['筛选变量名或值…', 'Filter variable name or value…'],
+    'runtimes.summary': ['已检测到 {n} 种编程语言 / 运行时（仅展示实际安装项）', 'Detected {n} languages / runtimes (installed only)'],
+    'runtimes.filter': ['筛选语言或版本…', 'Filter language or version…'],
+    'phplist.summary': ['已发现 {n} 个已编译安装的 PHP · 扫描 /opt、~/.phpbrew/php、~/.typephp', 'Found {n} compiled PHP installations · scanning /opt, ~/.phpbrew/php, ~/.typephp'],
+    'phplist.filter': ['筛选版本、路径或来源…', 'Filter version, path or source…'],
+    'ext.summary': [' · {n} / {t} 个扩展 · php.ini: ', ' · {n} / {t} extensions · php.ini: '],
+    'ext.filter': ['筛选扩展名或来源…', 'Filter extension name or source…'],
+    'ext.back': ['返回扩展列表', 'Back to extensions'],
+    'ext.raw': ['(no output)', '(no output)'],
+    'ini.summary': [' · {n} 项配置 · php.ini: ', ' · {n} directives · php.ini: '],
+    'ini.filter': ['筛选配置项…', 'Filter directives…'],
+    'lib.summary': ['发现 {n} 个运行时库 · PHP {v}', 'Found {n} runtime libraries · PHP {v}'],
+    'swoole.current': [' · 当前进程: ', ' · Current process: '],
+    'swoole.loaded': ['已加载', 'loaded'],
+    'swoole.unloaded': ['未加载', 'not loaded'],
+    'swoole.installs': ['各安装的 Swoole 扩展', 'Swoole extensions per installation'],
+    'fpm.view_logs': ['查看 FPM 日志', 'View FPM logs'],
+    'fpm.no_binary': ['no php-fpm binary', 'no php-fpm binary'],
+    'fpm.cfg': ['PHP-FPM 配置（{n} 项 · 修改后需 reload php-fpm 生效）', 'PHP-FPM configuration ({n} directives · reload php-fpm to apply)'],
+    'fpm.installs': ['带 php-fpm 的安装 · 启停仅作用于当前选中安装对应的 master 进程', 'Installations with php-fpm · start/stop affects only the selected installation master'],
+    'nginx.view_logs': ['查看 Nginx 日志', 'View Nginx logs'],
+    'nginx.note': ['Nginx 与 PHP-FPM 同属 Service · error / access log 可在 Logs 查看', 'Nginx and PHP-FPM are services · view error/access logs in Logs'],
+    'logs.all': ['全部', 'All'],
+    'logs.missing': ['missing', 'missing'],
+    'logs.current': [' · 当前: ', ' · Current: '],
+    'logs.none': ['无', 'none'],
+    'logs.filter': ['过滤内容…', 'Filter content…'],
+    'logs.matched': [' · 匹配 {a}/{b} 行', ' · matched {a}/{b} lines'],
+    'docker.not_installed': ['Docker 未安装', 'Docker not installed'],
+    'docker.summary': [' · 容器 {c}（运行 {r}） · 镜像 {i}', ' · Containers {c} ({r} running) · Images {i}'],
+    'docker.containers': ['容器', 'Containers'],
+    'docker.images': ['镜像', 'Images'],
+    'docker.container_logs': ['容器 ', 'Container '],
+    'docker.log_filter': ['过滤日志…', 'Filter logs…'],
+    'docker.confirm_dangling': ['确认清理悬空镜像?', 'Confirm pruning dangling images?'],
+    'docker.prune_dangling': ['清理悬空镜像', 'Prune dangling images'],
+    'docker.confirm_unused': ['确认清理所有未使用镜像?', 'Confirm pruning all unused images?'],
+    'docker.prune_unused': ['清理所有未使用镜像', 'Prune all unused images'],
+    'docker.prune_note': ['删除操作不可撤销，需二次确认', 'Deletion is irreversible and requires confirmation'],
+    'systemd.launchd_ro': ['launchd 只读', 'launchd read-only'],
+    'systemd.unavailable': ['systemctl 不可用', 'systemctl unavailable'],
+    'systemd.summary': [' · 系统服务 {t}（运行 {r}，失败 {f}）', ' · System services {t} ({r} running, {f} failed)'],
+    'systemd.user': [' · 用户服务 {n}', ' · User services {n}'],
+    'systemd.mac_note': [' · <span class="log-missing">macOS 使用 launchd，仅展示当前服务列表</span>', ' · <span class="log-missing">macOS uses launchd; showing the current service list only</span>'],
+    'systemd.win_ro': [' · <span class="log-missing">只读模式：Windows 服务启停需要管理员权限</span>', ' · <span class="log-missing">Read-only: controlling Windows services requires administrator privileges</span>'],
+    'systemd.sudo_ro': [' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>', ' · <span class="log-missing">Read-only: passwordless sudo is required to manage system services</span>'],
+    'systemd.filter': ['筛选服务…', 'Filter services…'],
+    'systemd.limit': ['显示前 {a} / {b} 项，请缩小筛选范围', 'Showing first {a} / {b} entries; narrow the filter'],
+    'apt.brew_ok': ['Homebrew 可用', 'Homebrew available'],
+    'apt.brew_no': ['brew 不可用', 'brew unavailable'],
+    'apt.winget_ok': ['winget 可用', 'winget available'],
+    'apt.winget_no': ['winget 不可用', 'winget unavailable'],
+    'apt.apt_ok': ['apt 可用', 'apt available'],
+    'apt.apt_no': ['apt 不可用', 'apt unavailable'],
+    'apt.summary': [' · 已安装 {n}（列表 {l}）', ' · Installed {n} (listed {l})'],
+    'apt.upgradable_count': [' · 可升级 {n}', ' · Upgradable {n}'],
+    'apt.ro': [' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>', ' · <span class="log-missing">Read-only: passwordless sudo is required to install/upgrade/remove</span>'],
+    'apt.installed': ['已安装', 'Installed'],
+    'apt.upgradable': ['可升级', 'Upgradable'],
+    'apt.query': ['包名关键词…', 'Package name keyword…'],
+    'apt.installed_filter': ['筛选已安装包…', 'Filter installed packages…'],
+    'db.redis_manage': ['Redis 管理 · localhost:6379 ', 'Redis management · localhost:6379 '],
+    'db.confirm_flush': ['确认清空当前库?', 'Confirm FLUSHDB on current database?'],
+    'db.keys_pattern': ['KEYS 通配模式…', 'KEYS glob pattern…'],
+    'db.query_keys': ['查询 Keys', 'Query Keys'],
+    'db.keys_count': ['Keys{d}（最多显示 100 项）', 'Keys{d} (showing up to 100)'],
+    'db.schema': ['表: {t}', 'Tables: {t}'],
+    'db.empty_db': ['(空库)', '(empty)'],
+    'db.no_schema': ['(无 schema)', '(no schema)'],
+    'db.sqlite': ['SQLite 文件检查（只读）', 'SQLite file inspection (read-only)'],
+    'db.view_schema': ['查看 Schema', 'Inspect Schema'],
+    'db.listening': [' · 监听中', ' · listening'],
+    'db.not_listening': [' · 未监听', ' · not listening'],
+    'db.local_file': ['本地文件', 'Local file'],
+    'db.summary': ['已检测到 {n} 个数据库客户端 / 服务 · {c} 个数据库容器（仅展示实际存在项）', 'Detected {n} database clients / services · {c} database containers (existing only)'],
+    'db.containers': ['数据库容器（Docker）', 'Database containers (Docker)'],
+    'action.err_docker': ['docker 操作失败', 'docker operation failed'],
+    'action.err_image': ['镜像删除失败', 'image removal failed'],
+    'action.err_service': ['service 操作失败', 'service operation failed'],
+    'action.err_apt': ['apt 操作失败', 'package operation failed'],
+    'action.err_apt_search': ['apt 搜索失败', 'package search failed'],
+    'action.err_redis_info': ['redis keys 查询失败', 'redis keys query failed'],
+    'action.err_redis_get': ['redis get 失败', 'redis get failed'],
+    'action.err_logs': ['读取日志失败', 'failed to read logs'],
+    'action.err_sqlite': ['SQLite 检查失败', 'SQLite inspection failed'],
+    'action.err_flush': ['FLUSHDB 失败', 'FLUSHDB failed'],
+    'action.loading': ['正在加载…', 'Loading…']
+  };
+  var lang = document.documentElement.getAttribute('data-lang') === 'en' ? 'en' : 'zh';
+  function t(key, vars) {
+    var pair = I18N[key] || I18N['common.empty'];
+    var text = String(pair[lang === 'en' ? 1 : 0]);
+    if (vars) {
+      Object.keys(vars).forEach(function (k) {
+        text = text.replace('{' + k + '}', String(vars[k]));
+      });
+    }
+    return text;
+  }
+
   var current = 'app_info';
   var selectedPath = document.body.getAttribute('data-install-path') || '';
   var installs = [];
@@ -45,13 +279,15 @@
   var runtimesFilter = '';
   var panel = document.getElementById('panel');
   var themeToggle = document.getElementById('theme-toggle');
+  var langToggle = document.getElementById('lang-toggle');
   var THEME_KEY = 'typephp-flyenv-theme';
+  var LANG_KEY = 'typephp-flyenv-lang';
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     if (themeToggle) {
       var label = themeToggle.querySelector('.theme-label');
-      if (label) label.textContent = theme === 'light' ? '暗黑' : '明亮';
+      if (label) label.textContent = theme === 'light' ? t('theme.dark') : t('theme.light');
     }
     try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
     try {
@@ -69,13 +305,51 @@
     applyTheme(saved === 'light' ? 'light' : 'dark');
   }
 
+  function applyLang(next, persist) {
+    lang = next === 'en' ? 'en' : 'zh';
+    document.documentElement.setAttribute('lang', lang);
+    document.documentElement.setAttribute('data-lang', lang);
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var key = el.getAttribute('data-i18n');
+      if (I18N[key]) el.textContent = t(key);
+    });
+    if (langToggle) {
+      langToggle.textContent = t('lang.toggle');
+      langToggle.title = lang === 'en' ? '切换到中文' : 'Switch to English';
+    }
+    if (themeToggle) {
+      var label = themeToggle.querySelector('.theme-label');
+      if (label) label.textContent = document.documentElement.getAttribute('data-theme') === 'light'
+        ? t('theme.dark') : t('theme.light');
+    }
+    if (typeof title !== 'undefined' && title && typeof current !== 'undefined') {
+      var navBtn = document.querySelector('#nav button[data-cmd="' + current + '"] .nav-label');
+      if (navBtn) title.textContent = navBtn.textContent;
+    }
+    if (persist !== false) {
+      try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+      try {
+        if (window.typephp && window.typephp.invoke) {
+          window.typephp.invoke('lang_set', {lang: lang}).catch(function () {});
+        }
+      } catch (e) {}
+    }
+  }
+
   if (themeToggle) {
     themeToggle.addEventListener('click', function () {
       var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
       applyTheme(cur === 'light' ? 'dark' : 'light');
     });
   }
+  if (langToggle) {
+    langToggle.addEventListener('click', function () {
+      applyLang(lang === 'en' ? 'zh' : 'en');
+      if (typeof iniData !== 'undefined' && iniData && panel) render(iniData);
+    });
+  }
   initTheme();
+  applyLang(lang, false);
   var title = document.getElementById('title');
   var nav = document.getElementById('nav');
   var selector = document.getElementById('install-select');
@@ -136,12 +410,12 @@
 
   function emptyState(text, iconName) {
     return '<div class="empty-state">' + icon(iconName || 'fileinfo') +
-      '<span>' + esc(text || '暂无数据') + '</span></div>';
+      '<span>' + esc(text || t('common.empty')) + '</span></div>';
   }
 
   function listSearchBox(value, placeholder, attr) {
     return '<span class="list-search">' + icon('eye') +
-      '<input type="text" ' + attr + ' placeholder="' + esc(placeholder || '搜索…') +
+      '<input type="text" ' + attr + ' placeholder="' + esc(placeholder || t('common.search_placeholder')) +
       '" value="' + esc(value || '') + '"></span>';
   }
 
@@ -167,7 +441,7 @@
     var body = '<div class="async-desc">' + esc(message) + '</div>';
     if (opt.error) {
       if (opt.retryCmd) {
-        body += '<button class="mini-btn async-retry" data-cmd="' + esc(opt.retryCmd) + '">重新加载</button>';
+        body += '<button class="mini-btn async-retry" data-cmd="' + esc(opt.retryCmd) + '">' + t('loading.retry') + '</button>';
       }
     } else {
       if (opt.skeleton !== false) {
@@ -183,9 +457,9 @@
   }
 
   function asyncInventoryTitle(kind) {
-    if (kind === 'package_inventory') return '正在读取软件包清单';
-    if (kind === 'service_inventory') return '正在读取服务列表';
-    return '正在加载';
+    if (kind === 'package_inventory') return t('loading.packages');
+    if (kind === 'service_inventory') return t('loading.services');
+    return t('loading.title');
   }
 
   function stopAsyncPoll(key) {
@@ -204,10 +478,10 @@
     var retryCmd = kind === 'package_inventory' ? 'apt' : 'systemd';
     var showError = function (text) {
       refreshSpin(false);
-      panel.innerHTML = renderLoadingState('后台任务未完成', text, {error: true, retryCmd: retryCmd});
+      panel.innerHTML = renderLoadingState(t('loading.bg_failed'), text, {error: true, retryCmd: retryCmd});
     };
     panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), message, {
-      hint: '数据较多，后台读取完成后会自动刷新列表'
+      hint: t('loading.hint')
     });
     var req = {kind: kind};
     if (force) req.refresh = true;
@@ -218,7 +492,7 @@
         return;
       }
       if (started.state === 'failed') {
-        showError('后台任务失败: ' + (started.error || 'unknown error'));
+        showError(t('loading.bg_failed_msg', {msg: started.error || 'unknown error'}));
         return;
       }
       var jobId = started.job_id;
@@ -237,20 +511,20 @@
           } else if (st.state === 'failed') {
             clearInterval(poll.timer);
             delete asyncPolls[key];
-            showError('后台任务失败: ' + (st.error || 'unknown error'));
+            showError(t('loading.bg_failed_msg', {msg: st.error || 'unknown error'}));
           }
         }, function (err) {
           poll.errors++;
           if (poll.errors >= 3) {
             clearInterval(poll.timer);
             delete asyncPolls[key];
-            showError('轮询后台任务失败: ' + err.message);
+            showError(t('loading.bg_poll_msg', {msg: err.message}));
           }
         });
       };
       poll.timer = setInterval(tick, 5000);
     }, function (err) {
-      if (alive()) showError('启动后台任务失败: ' + err.message);
+      if (alive()) showError(t('loading.bg_start_msg', {msg: err.message}));
     });
   }
 
@@ -295,28 +569,28 @@
         '</span>';
     }).join('');
     var langHtml = '<div class="lang-badges">' +
-      (langBadges || '<span class="lang-empty">未检测到已安装运行时</span>') + '</div>';
+      (langBadges || '<span class="lang-empty">' + t('overview.no_runtimes') + '</span>') + '</div>';
     var cards = [
-      ['系统', esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), '', 'module-icon'],
+      [t('overview.system'), esc(os.distro || '-') + '<br>' + esc(os.uname || '-'), '', 'module-icon'],
       ['CPU', esc(cpu.model || '-') + '<br>' + (cpu.cores || 0) + 'C / ' + (cpu.logical || 0) + 'T', '', 'process'],
-      ['内存', esc(mem.used_human || '-') + ' / ' + esc(mem.total_human || '-') +
+      [t('overview.memory'), esc(mem.used_human || '-') + ' / ' + esc(mem.total_human || '-') +
         (mem.used_percent ? ' (' + mem.used_percent + '%)' : ''), '', 'module-icon'],
       isWindows
         ? ['Uptime', esc(up.human || '-'), '', 'expand']
         : ['Uptime / Load', esc(up.human || '-') + '<br>' +
           esc(up.load_1m || '-') + ' / ' + esc(up.load_5m || '-') + ' / ' + esc(up.load_15m || '-'), '', 'expand'],
-      ['PHP 版本', String(data.php_installs || 0) + ' 个已安装', 'php_list', 'php'],
-      ['语言运行时', langHtml, 'runtimes', 'code'],
-      ['PHP-FPM', String(data.fpm_installs || 0) + ' 个安装带 FPM', 'fpm_status', 'php-icon'],
-      ['Nginx', (nginx.running ? 'Running · PID ' + nginx.master_pid : 'Stopped') +
+      [t('nav.php_list'), t('overview.php_installed', {n: data.php_installs || 0}), 'php_list', 'php'],
+      [t('nav.runtimes'), langHtml, 'runtimes', 'code'],
+      ['PHP-FPM', t('overview.php_with_fpm', {n: data.fpm_installs || 0}), 'fpm_status', 'php-icon'],
+      ['Nginx', (nginx.running ? t('common.running') + ' · PID ' + nginx.master_pid : t('common.stopped')) +
         (nginx.conf_path ? '<br>' + esc(nginx.conf_path) : ''), 'nginx_status', 'nginx'],
-      ['Swoole', String(data.swoole_enabled || 0) + ' 个安装已启用', 'swoole_status', 'swoole-cli'],
-      ['日志', String(data.log_sources || 0) + ' 个日志来源', 'logs', 'log'],
-      ['Docker', '容器与镜像管理', 'docker', 'podman'],
-      [data.os === 'Windows' ? 'Windows 服务' : 'Systemd', '服务状态与启停', 'systemd', 'host'],
-      [data.os === 'Windows' ? 'winget / 程序' : 'apt', '软件包与升级管理', 'apt', 'Download'],
-      ['数据库', '检测数据库客户端与服务', 'databases', 'mysql'],
-      ['环境变量', String(Object.keys(data.env || {}).length) + ' 项（敏感项已脱敏）', '', 'env']
+      ['Swoole', t('overview.swoole_enabled', {n: data.swoole_enabled || 0}), 'swoole_status', 'swoole-cli'],
+      [t('nav.logs'), t('overview.log_sources', {n: data.log_sources || 0}), 'logs', 'log'],
+      ['Docker', t('overview.docker_desc'), 'docker', 'podman'],
+      [data.os === 'Windows' ? t('nav.windows_services') : 'Systemd', t('overview.service_desc'), 'systemd', 'host'],
+      [data.os === 'Windows' ? 'winget' : 'apt', t('overview.package_desc'), 'apt', 'Download'],
+      [t('nav.databases'), t('overview.db_desc'), 'databases', 'mysql'],
+      ['Env', t('overview.env_count', {n: Object.keys(data.env || {}).length}), '', 'env']
     ];
     var html = cards.map(function (c) {
       return '<button class="overview-card"' + (c[2] ? ' data-cmd="' + c[2] + '"' : '') + '>' +
@@ -360,20 +634,20 @@
       var val = String(envMap[k]);
       return '<tr><td><strong>' + esc(k) + '</strong></td>' +
         '<td class="path" title="' + esc(val) + '">' + esc(val) + '</td></tr>';
-    }).join('') || '<tr><td colspan="2">无匹配环境变量</td></tr>';
+    }).join('') || '<tr><td colspan="2">' + t('empty.no_env') + '</td></tr>';
     return '<div class="overview-grid">' + html + '</div>' +
-      '<div class="summary">系统详情 · 安装目录: ' + esc(data.install_dir || '-') +
+      '<div class="summary">' + t('overview.sys_details') + esc(data.install_dir || '-') +
       ' · HOME: ' + esc(data.home || '-') + ' · IPv4: ' + esc(net.addresses || '-') + '</div>' +
       '<table class="detail">' + sysRows + '</table>' +
-      '<div class="summary">磁盘挂载</div>' +
-      '<table><thead><tr><th>Mount</th><th>Filesystem</th><th>Size</th><th>Used</th><th>Available</th><th>Use%</th></tr></thead><tbody>' +
+      '<div class="summary">' + t('overview.disk_mounts') + '</div>' +
+      '<table><thead><tr><th>Mount</th><th>Filesystem</th><th>' + t('common.size') + '</th><th>Used</th><th>Available</th><th>Use%</th></tr></thead><tbody>' +
       diskRows + '</tbody></table>' +
-      '<div class="summary">网络接口（累计流量）</div>' +
+      '<div class="summary">' + t('overview.network_ifaces') + '</div>' +
       '<table><thead><tr><th>Interface</th><th>RX</th><th>TX</th><th>RX pkts</th><th>TX pkts</th></tr></thead><tbody>' +
       netRows + '</tbody></table>' +
-      '<div class="summary">环境变量（' + envKeys.length + ' 项 · 含 TOKEN/SECRET/KEY/PASS 等名称的值已脱敏）' +
-      ' <input class="ini-search" data-env-search="1" placeholder="筛选变量名或值…" value="' + esc(envFilter) + '"></div>' +
-      '<table><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody>' +
+      '<div class="summary">' + t('overview.env_vars', {n: envKeys.length}) +
+      ' <input class="ini-search" data-env-search="1" placeholder="' + t('overview.env_filter') + '" value="' + esc(envFilter) + '"></div>' +
+      '<table><thead><tr><th>' + t('common.name') + '</th><th>' + t('common.value') + '</th></tr></thead><tbody>' +
       envRows + '</tbody></table>';
   }
 
@@ -387,9 +661,9 @@
         String(it.path || '').toLowerCase().indexOf(needle) >= 0;
     });
     var cards = items.map(function (it) {
-      var tools = (it.tools || []).map(function (t) {
-        return '<div>' + esc(t.name) + ': ' + (t.installed ? esc(t.version || 'installed') : 'not installed') +
-          (t.path ? ' <span class="path">(' + esc(t.path) + ')</span>' : '') + '</div>';
+      var tools = (it.tools || []).map(function (tool) {
+        return '<div>' + esc(tool.name) + ': ' + (tool.installed ? esc(tool.version || 'installed') : 'not installed') +
+          (tool.path ? ' <span class="path">(' + esc(tool.path) + ')</span>' : '') + '</div>';
       }).join('');
       var env = (it.env || []).map(function (e) {
         return '<div><code>' + esc(e.name) + '=' + esc(e.value) + '</code></div>';
@@ -402,10 +676,10 @@
         (env ? '<div class="runtime-extra">' + env + '</div>' : '') +
         '</div>';
     }).join('');
-    return '<div class="list-toolbar"><div class="summary">已检测到 ' + (data.total || (data.items || []).length) +
-      ' 种编程语言 / 运行时（仅展示实际安装项）</div>' +
-      listSearchBox(runtimesFilter, '筛选语言或版本…', 'data-runtimes-search="1"') + '</div>' +
-      (cards ? '<div class="overview-grid">' + cards + '</div>' : emptyState('没有匹配的语言运行时', 'code'));
+    return '<div class="list-toolbar"><div class="summary">' +
+      t('runtimes.summary', {n: data.total || (data.items || []).length}) + '</div>' +
+      listSearchBox(runtimesFilter, t('runtimes.filter'), 'data-runtimes-search="1"') + '</div>' +
+      (cards ? '<div class="overview-grid">' + cards + '</div>' : emptyState(t('empty.no_runtime'), 'code'));
   }
 
   function renderPhpList(data) {
@@ -435,16 +709,16 @@
         '<td>' + traits + '</td>' +
         '<td>' + esc(it.source_label) + '</td>' +
         '<td class="num">' + it.extension_count + '</td>' +
-        '<td class="action">' + btn('fileinfo', '详情', ' data-php-detail="' + esc(it.path) + '"') + '</td>' +
+        '<td class="action">' + btn('fileinfo', t('common.details'), ' data-php-detail="' + esc(it.path) + '"') + '</td>' +
         '</tr>';
     }).join('');
-    return '<div class="list-toolbar"><div class="summary">已发现 ' + installs.length +
-      ' 个已编译安装的 PHP · 扫描 /opt、~/.phpbrew/php、~/.typephp</div>' +
-      listSearchBox(phpListFilter, '筛选版本、路径或来源…', 'data-php-list-search="1"') + '</div>' +
+    return '<div class="list-toolbar"><div class="summary">' +
+      t('phplist.summary', {n: installs.length}) + '</div>' +
+      listSearchBox(phpListFilter, t('phplist.filter'), 'data-php-list-search="1"') + '</div>' +
       (rows ? '<table><thead><tr>' +
-        '<th>Version</th><th>Path</th><th>Env</th><th>Alias</th><th>Extensions</th><th>Action</th>' +
+        '<th>Version</th><th>' + t('common.path') + '</th><th>Env</th><th>Alias</th><th>Extensions</th><th>' + t('common.action') + '</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table>'
-        : emptyState('没有匹配的 PHP 安装', 'php'));
+        : emptyState(t('empty.no_php'), 'php'));
   }
 
   function renderExtensions(data) {
@@ -462,21 +736,20 @@
       return '<tr>' +
         '<td><button class="link-btn" data-ext-detail="' + esc(it.name) + '">' +
           icon('extend') + '<strong>' + esc(it.name) + '</strong></button></td>' +
-        '<td>' + badge(on, on ? 'Enabled' : 'Disabled', on ? 'on' : 'info') + '</td>' +
+        '<td>' + badge(on, on ? t('common.enabled') : t('common.disabled'), on ? 'on' : 'info') + '</td>' +
         '<td>' + (it.zend ? 'zend_extension' : 'extension') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source || '-') + '</td>' +
-        '<td>' + btn(on ? 'stop' : 'play', on ? 'Disable' : 'Enable',
+        '<td>' + btn(on ? 'stop' : 'play', on ? t('common.disable') : t('common.enable'),
           ' data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '"') + '</td>' +
         '</tr>';
     }).join('');
     return '<div class="list-toolbar"><div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
-      ' · ' + items.length + ' / ' + (data.items || []).length +
-      ' 个扩展 · php.ini: ' + esc(data.ini_path || '-') + '</div>' +
-      listSearchBox(extensionsFilter, '筛选扩展名或来源…', 'data-extensions-search="1"') + '</div>' +
+      t('ext.summary', {n: items.length, t: (data.items || []).length}) + esc(data.ini_path || '-') + '</div>' +
+      listSearchBox(extensionsFilter, t('ext.filter'), 'data-extensions-search="1"') + '</div>' +
       (rows ? '<table><thead><tr>' +
-        '<th>Extension</th><th>State</th><th>Directive</th><th>Source</th><th>Action</th>' +
+        '<th>Extension</th><th>' + t('common.state') + '</th><th>' + t('common.directive') + '</th><th>' + t('common.source') + '</th><th>' + t('common.action') + '</th>' +
         '</tr></thead><tbody>' + rows + '</tbody></table>'
-        : emptyState('没有匹配的扩展', 'extend'));
+        : emptyState(t('empty.no_ext'), 'extend'));
   }
 
   function renderExtensionDetail(data) {
@@ -485,9 +758,9 @@
     }).join('');
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       ' · <strong>' + esc(data.name) + '</strong> · php --ri ' + esc(data.name) +
-      ' ' + btn('back', '返回扩展列表', ' data-ext-back="1"') + '</div>' +
+      ' ' + btn('back', t('ext.back'), ' data-ext-back="1"') + '</div>' +
       (rows ? '<table class="detail">' + rows + '</table>' : '') +
-      '<pre class="raw-output">' + esc(data.raw || '(no output)') + '</pre>';
+      '<pre class="raw-output">' + esc(data.raw || t('ext.raw')) + '</pre>';
   }
 
   function renderDetail(data) {
@@ -521,22 +794,22 @@
         ? '<input class="ini-input" data-ini-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
         : '<code>' + esc(it.value) + '</code>';
       var actionCell = editing
-        ? btn('save', 'Save', ' data-ini-save="' + esc(it.key) + '"') + ' ' +
-          btn('close', 'Cancel', ' data-ini-cancel="1"')
-        : btn('edit', 'Edit', ' data-ini-edit="' + esc(it.key) + '"');
+        ? btn('save', t('common.save'), ' data-ini-save="' + esc(it.key) + '"') + ' ' +
+          btn('close', t('common.cancel'), ' data-ini-cancel="1"')
+        : btn('edit', t('common.edit'), ' data-ini-edit="' + esc(it.key) + '"');
       return '<tr data-source="' + esc(it.source || '') + '">' +
         '<td><strong>' + esc(it.key) + '</strong></td>' +
         '<td>' + valueCell + '</td>' +
-        '<td>' + badge(it.active, it.active ? 'Active' : 'Commented', it.active ? 'on' : 'info') + '</td>' +
+        '<td>' + badge(it.active, it.active ? t('common.active') : t('common.commented'), it.active ? 'on' : 'info') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
         '<td class="action">' + actionCell + '</td>' +
         '</tr>';
     }).join('');
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
-      ' · ' + items.length + ' 项配置 · php.ini: ' + esc(data.ini_path || '-') +
-      ' <input class="ini-search" data-ini-search="1" placeholder="筛选配置项…" value="' + esc(iniFilter) + '"></div>' +
+      t('ini.summary', {n: items.length}) + esc(data.ini_path || '-') +
+      ' <input class="ini-search" data-ini-search="1" placeholder="' + t('ini.filter') + '" value="' + esc(iniFilter) + '"></div>' +
       '<table><thead><tr>' +
-      '<th>Directive</th><th>Value</th><th>State</th><th>Source</th><th>Action</th>' +
+      '<th>' + t('common.directive') + '</th><th>' + t('common.value') + '</th><th>' + t('common.state') + '</th><th>' + t('common.source') + '</th><th>' + t('common.action') + '</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
@@ -557,11 +830,11 @@
         '<td>' + esc(it.source) + '</td>' +
         '</tr>';
     }).join('');
-    return '<div class="summary">发现 ' + items.length + ' 个运行时库 · PHP ' + esc(data.php_version || '') +
+    return '<div class="summary">' + t('lib.summary', {n: items.length, v: esc(data.php_version || '')}) +
       ' · PHPX_HOME: ' + esc(data.phpx_home || '-') +
       ' · LD_LIBRARY_PATH: ' + esc(data.ld_library_path || '-') + '</div>' +
       '<table><thead><tr>' +
-      '<th>Library</th><th>Version</th><th>Size</th><th>Path</th><th>Source</th>' +
+      '<th>' + t('common.library') + '</th><th>' + t('common.version') + '</th><th>' + t('common.size') + '</th><th>' + t('common.path') + '</th><th>' + t('common.source') + '</th>' +
       '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 
@@ -569,8 +842,8 @@
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       ' · Swoole ' + esc(data.swoole_version || (data.enabled ? 'unknown' : 'not enabled')) +
-      ' · ' + badge(data.enabled, data.enabled ? 'Enabled' : 'Disabled', data.enabled ? 'on' : 'info') +
-      ' · 当前进程: ' + (data.current_loaded ? '已加载' : '未加载') +
+      ' · ' + badge(data.enabled, data.enabled ? t('common.enabled') : t('common.disabled'), data.enabled ? 'on' : 'info') +
+      t('swoole.current') + (data.current_loaded ? t('swoole.loaded') : t('swoole.unloaded')) +
       ' · ' + esc(data.so_path || '-') + '</div>';
     var detailRows = Object.keys(data.details || {}).map(function (k) {
       return '<tr><th>' + esc(k) + '</th><td>' + esc(data.details[k]) + '</td></tr>';
@@ -579,33 +852,33 @@
       return '<tr>' +
         '<td><strong>' + esc(it.name) + '</strong></td>' +
         '<td>' + esc(it.version) + '</td>' +
-        '<td>' + badge(it.enabled, it.enabled ? 'Enabled' : 'Disabled', it.enabled ? 'on' : 'info') + '</td>' +
+        '<td>' + badge(it.enabled, it.enabled ? t('common.enabled') : t('common.disabled'), it.enabled ? 'on' : 'info') + '</td>' +
         '<td class="path" title="' + esc(it.so_path || '') + '">' + esc(it.so_path || '-') + '</td>' +
         '</tr>';
     }).join('');
     return summary +
       (detailRows ? '<table class="detail">' + detailRows + '</table>' : '') +
-      '<div class="summary">各安装的 Swoole 扩展</div>' +
-      '<table><thead><tr><th>Install</th><th>PHP</th><th>State</th><th>swoole.so</th></tr></thead><tbody>' +
+      '<div class="summary">' + t('swoole.installs') + '</div>' +
+      '<table><thead><tr><th>Install</th><th>PHP</th><th>' + t('common.state') + '</th><th>swoole.so</th></tr></thead><tbody>' +
       installRows + '</tbody></table>';
   }
 
   function renderFpm(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     var controls = data.fpm_binary
-      ? (data.running ? btn('stop', 'Stop', ' data-fpm-stop="1"') : btn('play', 'Start', ' data-fpm-start="1"'))
+      ? (data.running ? btn('stop', t('common.stop'), ' data-fpm-stop="1"') : btn('play', t('common.start'), ' data-fpm-start="1"'))
       : '';
     var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
-      ' · ' + badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
-      (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
-      ' · ' + esc(data.fpm_binary || 'no php-fpm binary') +
+      ' · ' + badge(data.running, data.running ? t('common.running') : t('common.stopped'), data.running ? 'on' : 'info') +
+      (data.master_pid ? ' · ' + t('common.master_pid') + ' ' + data.master_pid : '') +
+      ' · ' + esc(data.fpm_binary || t('fpm.no_binary')) +
       (controls ? ' ' + controls : '') +
-      ' ' + btn('log', '查看 FPM 日志', ' data-open-logs="fpm"') + '</div>';
+      ' ' + btn('log', t('fpm.view_logs'), ' data-open-logs="fpm"') + '</div>';
     var fields = [
       ['FPM Binary', data.fpm_binary], ['php-fpm.conf', data.conf_path],
-      ['Pool Conf', data.pool_conf_path], ['Running', data.running ? 'yes' : 'no'],
-      ['Master PID', data.master_pid], ['Master Command', data.master_cmd],
-      ['Config Test', data.config_test]
+      ['Pool Conf', data.pool_conf_path], ['Running', data.running ? t('common.yes') : t('common.no')],
+      [t('common.master_pid'), data.master_pid], ['Master Command', data.master_cmd],
+      [t('common.config_test'), data.config_test]
     ];
     var detailRows = fields.map(function (f) {
       return '<tr><th>' + esc(f[0]) + '</th><td>' +
@@ -632,52 +905,52 @@
         ? '<input class="ini-input" data-fpm-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
         : '<code>' + esc(it.value) + '</code>';
       var actionCell = editing
-        ? btn('save', 'Save', ' data-fpm-save="' + esc(it.key) + '"') + ' ' +
-          btn('close', 'Cancel', ' data-fpm-cancel="1"')
-        : btn('edit', 'Edit', ' data-fpm-edit="' + esc(it.key) + '"');
+        ? btn('save', t('common.save'), ' data-fpm-save="' + esc(it.key) + '"') + ' ' +
+          btn('close', t('common.cancel'), ' data-fpm-cancel="1"')
+        : btn('edit', t('common.edit'), ' data-fpm-edit="' + esc(it.key) + '"');
       return '<tr data-source="' + esc(it.source || '') + '">' +
         '<td><strong>' + esc(it.key) + '</strong></td>' +
         '<td>' + valueCell + '</td>' +
-        '<td>' + badge(it.active, it.active ? 'Active' : 'Commented', it.active ? 'on' : 'info') + '</td>' +
+        '<td>' + badge(it.active, it.active ? t('common.active') : t('common.commented'), it.active ? 'on' : 'info') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
         '<td class="action">' + actionCell + '</td>' +
         '</tr>';
     }).join('');
     var cfgSection = data.config_items
-      ? '<div class="summary">PHP-FPM 配置（' + cfgItems.length + ' 项 · 修改后需 reload php-fpm 生效）' +
-        ' <input class="ini-search" data-fpm-search="1" placeholder="筛选配置项…" value="' + esc(fpmFilter) + '"></div>' +
-        '<table><thead><tr><th>Directive</th><th>Value</th><th>State</th><th>Source</th><th>Action</th></tr></thead><tbody>' +
+      ? '<div class="summary">' + t('fpm.cfg', {n: cfgItems.length}) +
+        ' <input class="ini-search" data-fpm-search="1" placeholder="' + t('ini.filter') + '" value="' + esc(fpmFilter) + '"></div>' +
+        '<table><thead><tr><th>' + t('common.directive') + '</th><th>' + t('common.value') + '</th><th>' + t('common.state') + '</th><th>' + t('common.source') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
         cfgRows + '</tbody></table>'
       : '';
     return summary + '<table class="detail">' + detailRows + '</table>' +
-      '<div class="summary">带 php-fpm 的安装 · 启停仅作用于当前选中安装对应的 master 进程</div>' +
-      '<table><thead><tr><th>Install</th><th>PHP</th><th>State</th><th>Master PID</th><th>Binary</th></tr></thead><tbody>' +
+      '<div class="summary">' + t('fpm.installs') + '</div>' +
+      '<table><thead><tr><th>Install</th><th>PHP</th><th>' + t('common.state') + '</th><th>' + t('common.master_pid') + '</th><th>' + t('common.binary') + '</th></tr></thead><tbody>' +
       installRows + '</tbody></table>' + cfgSection;
   }
 
   function renderNginx(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     var summary = '<div class="summary">Nginx · ' +
-      badge(data.running, data.running ? 'Running' : 'Stopped', data.running ? 'on' : 'info') +
-      (data.master_pid ? ' · Master PID ' + data.master_pid : '') +
-      ' ' + btn('log', '查看 Nginx 日志', ' data-open-logs="nginx"') + '</div>';
+      badge(data.running, data.running ? t('common.running') : t('common.stopped'), data.running ? 'on' : 'info') +
+      (data.master_pid ? ' · ' + t('common.master_pid') + ' ' + data.master_pid : '') +
+      ' ' + btn('log', t('nginx.view_logs'), ' data-open-logs="nginx"') + '</div>';
     var fields = [
-      ['Binary', data.binary], ['nginx.conf', data.conf_path],
-      ['Running', data.running ? 'yes' : 'no'],
-      ['Master PID', data.master_pid], ['Master Command', data.master_cmd],
-      ['Config Test', data.config_test]
+      [t('common.binary'), data.binary], ['nginx.conf', data.conf_path],
+      ['Running', data.running ? t('common.yes') : t('common.no')],
+      [t('common.master_pid'), data.master_pid], ['Master Command', data.master_cmd],
+      [t('common.config_test'), data.config_test]
     ];
     var rows = fields.map(function (f) {
       return '<tr><th>' + esc(f[0]) + '</th><td>' +
         esc(String(f[1] === undefined || f[1] === null || f[1] === '' ? '-' : f[1])) + '</td></tr>';
     }).join('');
     return summary + '<table class="detail">' + rows + '</table>' +
-      '<div class="summary">Nginx 与 PHP-FPM 同属 Service · error / access log 可在 Logs 查看</div>';
+      '<div class="summary">' + t('nginx.note') + '</div>';
   }
 
   function renderLogs(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var cats = [['', '全部', 'log'], ['nginx', 'Nginx', 'nginx'], ['fpm', 'PHP-FPM', 'php-icon'], ['php', 'PHP', 'php']];
+    var cats = [['', t('logs.all'), 'log'], ['nginx', 'Nginx', 'nginx'], ['fpm', 'PHP-FPM', 'php-icon'], ['php', 'PHP', 'php']];
     var catBtns = cats.map(function (c) {
       return '<button class="mini-btn log-cat' + (logCategory === c[0] ? ' active' : '') +
         '" data-log-cat="' + c[0] + '">' + icon(c[2]) + c[1] + '</button>';
@@ -690,14 +963,14 @@
       return '<button class="log-source' + (active ? ' active' : '') + '" data-log-source="' + esc(it.path) + '">' +
         '<strong>' + icon('log', 'table-icon') + esc(it.label) + '</strong>' +
         '<span class="log-cat-tag">' + esc(String(it.category || 'php').toUpperCase()) + '</span>' +
-        (it.exists ? '' : ' <span class="log-missing">missing</span>') +
+        (it.exists ? '' : ' <span class="log-missing">' + t('logs.missing') + '</span>') +
         '<span class="log-path" title="' + esc(it.path) + '">' + esc(it.path) + '</span></button>';
-    }).join('') || '<span class="log-missing">未发现日志文件</span>';
+    }).join('') || '<span class="log-missing">' + t('empty.no_log') + '</span>';
     var linesOpts = [100, 200, 500, 1000].map(function (n) {
-      return '<option value="' + n + '"' + (Number(data.lines) === n ? ' selected' : '') + '>' + n + ' 行</option>';
+      return '<option value="' + n + '"' + (Number(data.lines) === n ? ' selected' : '') + '>' + t('common.lines', {n: n}) + '</option>';
     }).join('');
     var nginxInfo = data.nginx
-      ? ' · Nginx ' + (data.nginx.running ? 'Running' : 'Stopped') +
+      ? ' · Nginx ' + (data.nginx.running ? t('common.running') : t('common.stopped')) +
         (data.nginx.conf_path ? ' (' + esc(data.nginx.conf_path) + ')' : '')
       : '';
     var rawLines = String(data.content || '').split('\n');
@@ -705,15 +978,15 @@
     var shown = needle
       ? rawLines.filter(function (line) { return line.toLowerCase().indexOf(needle) >= 0; })
       : rawLines;
-    var counter = needle ? ' · 匹配 ' + shown.length + '/' + rawLines.length + ' 行' : '';
+    var counter = needle ? t('logs.matched', {a: shown.length, b: rawLines.length}) : '';
     return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') + nginxInfo +
-      ' · 当前: ' + esc(data.selected || '无') + counter +
+      t('logs.current') + esc(data.selected || t('logs.none')) + counter +
       ' <select class="log-lines" data-log-lines="1">' + linesOpts + '</select>' +
-      ' ' + btn('icon_refresh', '刷新', ' data-log-refresh="1"') +
-      ' <input class="log-filter" data-log-filter="1" placeholder="过滤内容…" value="' + esc(logFilter) + '">' +
+      ' ' + btn('icon_refresh', t('common.refresh'), ' data-log-refresh="1"') +
+      ' <input class="log-filter" data-log-filter="1" placeholder="' + t('logs.filter') + '" value="' + esc(logFilter) + '">' +
       ' <span style="margin-left:10px">' + catBtns + '</span></div>' +
       '<div class="log-toolbar">' + sourceBtns + '</div>' +
-      '<pre class="log-output">' + esc(shown.join('\n') || (needle ? '(无匹配行)' : '(空日志或未找到文件)')) + '</pre>';
+      '<pre class="log-output">' + esc(shown.join('\n') || (needle ? t('empty.no_match_line') : t('empty.empty_log'))) + '</pre>';
   }
 
   function renderDocker(data) {
@@ -723,60 +996,60 @@
     var images = data.images || [];
     var running = containers.filter(function (it) { return it.state === 'running'; }).length;
     var tabs = '<div class="summary">' +
-      badge(data.available, data.available ? 'Docker ' + esc(data.version || '') : 'Docker 未安装', data.available ? 'on' : 'info') +
-      ' · 容器 ' + containers.length + '（运行 ' + running + '） · 镜像 ' + images.length +
-      ' ' + btn('podman', '容器', ' data-docker-view="containers"', dockerView === 'containers' ? 'active' : '') +
-      ' ' + btn('module-icon', '镜像', ' data-docker-view="images"', dockerView === 'images' ? 'active' : '') +
+      badge(data.available, data.available ? 'Docker ' + esc(data.version || '') : t('docker.not_installed'), data.available ? 'on' : 'info') +
+      t('docker.summary', {c: containers.length, r: running, i: images.length}) +
+      ' ' + btn('podman', t('docker.containers'), ' data-docker-view="containers"', dockerView === 'containers' ? 'active' : '') +
+      ' ' + btn('module-icon', t('docker.images'), ' data-docker-view="images"', dockerView === 'images' ? 'active' : '') +
       (data.error ? '<br>' + esc(data.error) : '') + '</div>';
     if (dockerView === 'logs') {
       var opts = [50, 100, 200, 500, 1000].map(function (n) {
-        return '<option value="' + n + '"' + (Number(dockerLogLines) === n ? ' selected' : '') + '>' + n + ' 行</option>';
+        return '<option value="' + n + '"' + (Number(dockerLogLines) === n ? ' selected' : '') + '>' + t('common.lines', {n: n}) + '</option>';
       }).join('');
       var rawLines = String(dockerLogsContent || '').split('\n');
       var needle = dockerLogFilter.toLowerCase();
       var shown = needle
         ? rawLines.filter(function (line) { return line.toLowerCase().indexOf(needle) >= 0; })
         : rawLines;
-      var counter = needle ? ' · 匹配 ' + shown.length + '/' + rawLines.length + ' 行' : '';
-      return tabs + '<div class="summary">容器 <strong>' + esc(dockerLogsTarget) + '</strong>' + counter +
+      var counter = needle ? t('logs.matched', {a: shown.length, b: rawLines.length}) : '';
+      return tabs + '<div class="summary">' + t('docker.container_logs') + '<strong>' + esc(dockerLogsTarget) + '</strong>' + counter +
         ' <select class="log-lines" data-docker-log-lines="1">' + opts + '</select>' +
-        ' ' + btn('icon_refresh', '刷新', ' data-docker-logs-refresh="1"') +
-        ' <input class="log-filter" data-docker-log-filter="1" placeholder="过滤日志…" value="' + esc(dockerLogFilter) + '"></div>' +
-        '<pre class="log-output">' + esc(shown.join('\n') || '(无日志输出)') + '</pre>';
+        ' ' + btn('icon_refresh', t('common.refresh'), ' data-docker-logs-refresh="1"') +
+        ' <input class="log-filter" data-docker-log-filter="1" placeholder="' + t('docker.log_filter') + '" value="' + esc(dockerLogFilter) + '"></div>' +
+        '<pre class="log-output">' + esc(shown.join('\n') || t('empty.no_log_output')) + '</pre>';
     }
     if (dockerView === 'images') {
       var pruneBtns = '<div class="summary">' +
-        btn('trash', dockerPruneConfirm === 'dangling' ? '确认清理悬空镜像?' : '清理悬空镜像',
+        btn('trash', dockerPruneConfirm === 'dangling' ? t('docker.confirm_dangling') : t('docker.prune_dangling'),
           ' data-docker-prune="dangling"', dockerPruneConfirm === 'dangling' ? 'active danger' : 'danger') + ' ' +
-        btn('trash', dockerPruneConfirm === 'unused' ? '确认清理所有未使用镜像?' : '清理所有未使用镜像',
+        btn('trash', dockerPruneConfirm === 'unused' ? t('docker.confirm_unused') : t('docker.prune_unused'),
           ' data-docker-prune="unused"', dockerPruneConfirm === 'unused' ? 'active danger' : 'danger') +
-        ' <span class="log-missing">删除操作不可撤销，需二次确认</span></div>';
+        ' <span class="log-missing">' + t('docker.prune_note') + '</span></div>';
       var imgRows = images.map(function (it) {
         var ref = it.repository !== '<none>' && it.tag !== '<none>'
           ? it.repository + ':' + it.tag : it.id;
         return '<tr><td><strong>' + esc(it.repository) + '</strong></td>' +
           '<td>' + esc(it.tag) + '</td><td><code>' + esc(it.id) + '</code></td>' +
           '<td>' + esc(it.size) + '</td>' +
-          '<td class="action">' + btn('trash', 'Remove', ' data-docker-image-remove="' + esc(ref) + '"', 'danger') + '</td></tr>';
-      }).join('') || '<tr><td colspan="5">无镜像</td></tr>';
+          '<td class="action">' + btn('trash', t('common.remove'), ' data-docker-image-remove="' + esc(ref) + '"', 'danger') + '</td></tr>';
+      }).join('') || '<tr><td colspan="5">' + t('empty.no_image') + '</td></tr>';
       return tabs + pruneBtns +
-        '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>Size</th><th>Action</th></tr></thead><tbody>' +
+        '<table><thead><tr><th>Repository</th><th>Tag</th><th>Image ID</th><th>' + t('common.size') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
         imgRows + '</tbody></table>';
     }
     var rows = containers.map(function (it) {
       var targetAttr = ' data-target="' + esc(it.name) + '"';
       var ctl = (it.state === 'running'
-        ? btn('stop', 'Stop', ' data-docker-ctrl="stop"' + targetAttr) + ' ' +
-          btn('icon_refresh', 'Restart', ' data-docker-ctrl="restart"' + targetAttr)
-        : btn('play', 'Start', ' data-docker-ctrl="start"' + targetAttr)) +
-        ' ' + btn('log', 'Logs', ' data-docker-logs="' + esc(it.name) + '"');
+        ? btn('stop', t('common.stop'), ' data-docker-ctrl="stop"' + targetAttr) + ' ' +
+          btn('icon_refresh', t('common.restart'), ' data-docker-ctrl="restart"' + targetAttr)
+        : btn('play', t('common.start'), ' data-docker-ctrl="start"' + targetAttr)) +
+        ' ' + btn('log', t('common.logs'), ' data-docker-logs="' + esc(it.name) + '"');
       return '<tr><td><strong>' + esc(it.name) + '</strong><br><code>' + esc(it.id) + '</code></td>' +
         '<td>' + esc(it.image) + '</td>' +
         '<td>' + badge(it.state === 'running', esc(it.status), it.state === 'running' ? 'on' : 'info') + '</td>' +
         '<td class="path">' + esc(it.ports || '-') + '</td>' +
         '<td class="action">' + ctl + '</td></tr>';
-    }).join('') || '<tr><td colspan="5">无容器</td></tr>';
-    return tabs + '<table><thead><tr><th>Container</th><th>Image</th><th>Status</th><th>Ports</th><th>Action</th></tr></thead><tbody>' +
+    }).join('') || '<tr><td colspan="5">' + t('empty.no_container') + '</td></tr>';
+    return tabs + '<table><thead><tr><th>' + t('common.container') + '</th><th>' + t('common.image') + '</th><th>' + t('common.status') + '</th><th>' + t('common.ports') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
       rows + '</tbody></table>';
   }
 
@@ -795,32 +1068,32 @@
     var isLaunchd = data.manager === 'launchd';
     var isWindows = data.manager === 'windows';
     var summary = '<div class="summary">' +
-      badge(data.available, isWindows ? 'Windows 服务' : (isLaunchd ? 'launchd 只读' : (data.available ? 'Systemd' : 'systemctl 不可用')), data.available ? 'on' : 'info') +
-      ' · 系统服务 ' + (counts.total || 0) + '（运行 ' + (counts.running || 0) + '，失败 ' + (counts.failed || 0) + '）' +
-      (isWindows ? '' : ' · 用户服务 ' + (counts.user || 0)) +
+      badge(data.available, isWindows ? t('nav.windows_services') : (isLaunchd ? t('systemd.launchd_ro') : (data.available ? 'Systemd' : t('systemd.unavailable'))), data.available ? 'on' : 'info') +
+      t('systemd.summary', {t: counts.total || 0, r: counts.running || 0, f: counts.failed || 0}) +
+      (isWindows ? '' : t('systemd.user', {n: counts.user || 0})) +
       (isLaunchd
-        ? ' · <span class="log-missing">macOS 使用 launchd，仅展示当前服务列表</span>'
+        ? t('systemd.mac_note')
         : (isWindows
-          ? (data.can_admin ? '' : ' · <span class="log-missing">只读模式：Windows 服务启停需要管理员权限</span>')
-          : (data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能操作系统服务</span>'))) +
-      ' ' + btn('host', 'System', ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
-      (isWindows ? '' : ' ' + btn('tool', 'User', ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '')) +
-      ' <input class="ini-search" data-systemd-search="1" placeholder="筛选服务…" value="' + esc(systemdFilter) + '"></div>';
+          ? (data.can_admin ? '' : t('systemd.win_ro'))
+          : (data.can_admin ? '' : t('systemd.sudo_ro')))) +
+      ' ' + btn('host', t('common.system'), ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
+      (isWindows ? '' : ' ' + btn('tool', t('common.user'), ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '')) +
+      ' <input class="ini-search" data-systemd-search="1" placeholder="' + t('systemd.filter') + '" value="' + esc(systemdFilter) + '"></div>';
     var rows = shown.map(function (it) {
       var active = it.sub === 'running' || it.active === 'active';
       var unitAttrs = ' data-unit="' + esc(it.unit) + '" data-scope="' + esc(it.scope) + '"';
       var ctl = isLaunchd ? '' : ((active
-        ? btn('stop', 'Stop', ' data-service-ctrl="stop"' + unitAttrs) + ' '
-        : btn('play', 'Start', ' data-service-ctrl="start"' + unitAttrs) + ' ') +
-        btn('icon_refresh', 'Restart', ' data-service-ctrl="restart"' + unitAttrs));
+        ? btn('stop', t('common.stop'), ' data-service-ctrl="stop"' + unitAttrs) + ' '
+        : btn('play', t('common.start'), ' data-service-ctrl="start"' + unitAttrs) + ' ') +
+        btn('icon_refresh', t('common.restart'), ' data-service-ctrl="restart"' + unitAttrs));
       return '<tr><td><strong>' + esc(it.unit) + '</strong></td>' +
         '<td>' + badge(active, esc(it.active + ' / ' + it.sub), active ? 'on' : 'info') + '</td>' +
         '<td>' + esc(it.load) + '</td>' +
         '<td>' + esc(it.description) + '</td>' +
         '<td class="action">' + ctl + '</td></tr>';
-    }).join('') || '<tr><td colspan="5">无匹配服务</td></tr>';
-    var note = items.length > shown.length ? '<div class="summary">显示前 ' + shown.length + ' / ' + items.length + ' 项，请缩小筛选范围</div>' : '';
-    return summary + '<table><thead><tr><th>Unit</th><th>State</th><th>Load</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+    }).join('') || '<tr><td colspan="5">' + t('empty.no_service') + '</td></tr>';
+    var note = items.length > shown.length ? '<div class="summary">' + t('systemd.limit', {a: shown.length, b: items.length}) + '</div>' : '';
+    return summary + '<table><thead><tr><th>' + t('common.unit') + '</th><th>' + t('common.state') + '</th><th>' + t('common.load') + '</th><th>' + t('common.description') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
       rows + '</tbody></table>' + note;
   }
 
@@ -831,40 +1104,40 @@
     var isWinget = data.manager === 'winget';
     var tabs = '<div class="summary">' +
       badge(data.available, isBrew
-        ? (data.available ? 'Homebrew 可用' : 'brew 不可用')
+        ? (data.available ? t('apt.brew_ok') : t('apt.brew_no'))
         : (isWinget
-          ? (data.available ? 'winget 可用' : 'winget 不可用')
-          : (data.available ? 'apt 可用' : 'apt 不可用')), data.available ? 'on' : 'info') +
-      ' · 已安装 ' + (data.installed_total || 0) + '（列表 ' + (data.packages || []).length + '）' +
-      ' · 可升级 ' + (data.upgradable || []).length +
-      (isBrew || isWinget || data.can_admin ? '' : ' · <span class="log-missing">只读模式：需要免密 sudo 才能安装/升级/卸载</span>') +
-      ' ' + btn('module-icon', '已安装', ' data-apt-view="installed"', aptView === 'installed' ? 'active' : '') +
-      ' ' + btn('Download', '可升级', ' data-apt-view="upgradable"', aptView === 'upgradable' ? 'active' : '') +
-      ' ' + btn('tool', '搜索', ' data-apt-view="search"', aptView === 'search' ? 'active' : '') + '</div>';
+          ? (data.available ? t('apt.winget_ok') : t('apt.winget_no'))
+          : (data.available ? t('apt.apt_ok') : t('apt.apt_no'))), data.available ? 'on' : 'info') +
+      t('apt.summary', {n: data.installed_total || 0, l: (data.packages || []).length}) +
+      t('apt.upgradable_count', {n: (data.upgradable || []).length}) +
+      (isBrew || isWinget || data.can_admin ? '' : t('apt.ro')) +
+      ' ' + btn('module-icon', t('apt.installed'), ' data-apt-view="installed"', aptView === 'installed' ? 'active' : '') +
+      ' ' + btn('Download', t('apt.upgradable'), ' data-apt-view="upgradable"', aptView === 'upgradable' ? 'active' : '') +
+      ' ' + btn('tool', t('common.search'), ' data-apt-view="search"', aptView === 'search' ? 'active' : '') + '</div>';
     if (aptView === 'upgradable') {
       var upRows = (data.upgradable || []).map(function (it) {
         return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
           '<td>' + esc(it.installed || '-') + '</td>' +
           '<td>' + esc(it.candidate) + '</td>' +
-          '<td>' + btn('Download', 'Upgrade', ' data-apt-ctrl="install" data-package="' + esc(it.name) + '"') + '</td></tr>';
-      }).join('') || '<tr><td colspan="4">无可升级包（如列表为空请先更新索引）</td></tr>';
+          '<td>' + btn('Download', t('common.upgrade'), ' data-apt-ctrl="install" data-package="' + esc(it.name) + '"') + '</td></tr>';
+      }).join('') || '<tr><td colspan="4">' + t('empty.no_upgradable') + '</td></tr>';
       return tabs + '<div class="summary">' +
         btn('icon_refresh', isWinget ? 'winget source update' : (isBrew ? 'brew update' : 'apt update'), ' data-apt-ctrl="update"') + ' ' +
         btn('Download', isWinget ? 'winget upgrade --all' : (isBrew ? 'brew upgrade' : 'apt upgrade -y'), ' data-apt-ctrl="upgrade"') + '</div>' +
-        '<table><thead><tr><th>Package</th><th>Installed</th><th>Candidate</th><th>Action</th></tr></thead><tbody>' +
+        '<table><thead><tr><th>' + t('common.package') + '</th><th>' + t('common.installed') + '</th><th>' + t('common.candidate') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
         upRows + '</tbody></table>';
     }
     if (aptView === 'search') {
       var searchRows = (aptSearchResults || []).map(function (it) {
         return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
           '<td>' + esc(it.description) + '</td>' +
-          '<td class="action">' + btn('Download', 'Install', ' data-apt-ctrl="install" data-package="' +
+          '<td class="action">' + btn('Download', t('common.install'), ' data-apt-ctrl="install" data-package="' +
           esc(it.name) + '"') + '</td></tr>';
-      }).join('') || '<tr><td colspan="3">输入关键词后点击 Search</td></tr>';
+      }).join('') || '<tr><td colspan="3">' + t('empty.search_hint') + '</td></tr>';
       return tabs + '<div class="summary">' +
-        '<input class="ini-search" data-apt-query="1" placeholder="包名关键词…" value="' + esc(aptQuery) + '">' +
-        ' ' + btn('tool', 'Search', ' data-apt-do-search="1"') + '</div>' +
-        '<table><thead><tr><th>Package</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+        '<input class="ini-search" data-apt-query="1" placeholder="' + t('apt.query') + '" value="' + esc(aptQuery) + '">' +
+        ' ' + btn('tool', t('common.search'), ' data-apt-do-search="1"') + '</div>' +
+        '<table><thead><tr><th>' + t('common.package') + '</th><th>' + t('common.description') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
         searchRows + '</tbody></table>';
     }
     var needle = aptFilter.toLowerCase();
@@ -877,12 +1150,12 @@
       return '<tr><td><strong>' + esc(it.name) + '</strong></td>' +
         '<td>' + esc(it.version) + '</td>' +
         '<td>' + esc(it.description) + '</td>' +
-        '<td class="action">' + btn('trash', 'Remove', ' data-apt-ctrl="remove" data-package="' +
+        '<td class="action">' + btn('trash', t('common.remove'), ' data-apt-ctrl="remove" data-package="' +
         esc(it.name) + '"', 'danger') + '</td></tr>';
-    }).join('') || '<tr><td colspan="4">无匹配包</td></tr>';
-    return tabs + '<div class="summary"><input class="ini-search" data-apt-filter="1" placeholder="筛选已安装包…" value="' +
+    }).join('') || '<tr><td colspan="4">' + t('empty.no_package') + '</td></tr>';
+    return tabs + '<div class="summary"><input class="ini-search" data-apt-filter="1" placeholder="' + t('apt.installed_filter') + '" value="' +
       esc(aptFilter) + '"></div>' +
-      '<table><thead><tr><th>Package</th><th>Version</th><th>Description</th><th>Action</th></tr></thead><tbody>' +
+      '<table><thead><tr><th>' + t('common.package') + '</th><th>' + t('common.version') + '</th><th>' + t('common.description') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
       pkgRows + '</tbody></table>';
   }
 
@@ -901,32 +1174,32 @@
     var keys = (dbRedisKeys && dbRedisKeys.items) || [];
     var keyBtns = keys.map(function (k) {
       return '<button class="log-source" data-db-redis-key="' + esc(k) + '">' + esc(k) + '</button>';
-    }).join('') || '<span class="log-missing">无匹配 key</span>';
+    }).join('') || '<span class="log-missing">' + t('empty.no_redis_key') + '</span>';
     var dbsize = dbRedisKeys && dbRedisKeys.dbsize ? ' · DBSIZE ' + esc(dbRedisKeys.dbsize) : '';
     var valBlock = dbRedisValue
       ? '<div class="summary">Key: <strong>' + esc(dbRedisValue.key) + '</strong></div>' +
         '<pre class="raw-output">' + esc(dbRedisValue.value || '(empty)') + '</pre>'
       : '';
-    return '<div class="summary">' + icon('redis', 'table-icon') + 'Redis 管理 · localhost:6379 ' +
-      btn('icon_refresh', '刷新', ' data-db-redis-refresh="1"') + ' ' +
-      btn('trash', dbFlushConfirm === '1' ? '确认清空当前库?' : 'FLUSHDB',
+    return '<div class="summary">' + icon('redis', 'table-icon') + t('db.redis_manage') +
+      btn('icon_refresh', t('common.refresh'), ' data-db-redis-refresh="1"') + ' ' +
+      btn('trash', dbFlushConfirm === '1' ? t('db.confirm_flush') : 'FLUSHDB',
         ' data-db-redis-flush="1"', dbFlushConfirm === '1' ? 'active danger' : 'danger') + ' ' +
-      '<input class="ini-search" data-db-redis-pattern="1" placeholder="KEYS 通配模式…" value="' + esc(dbRedisPattern) + '">' +
-      ' ' + btn('tool', '查询 Keys', ' data-db-redis-keys="1"') + '</div>' +
+      '<input class="ini-search" data-db-redis-pattern="1" placeholder="' + t('db.keys_pattern') + '" value="' + esc(dbRedisPattern) + '">' +
+      ' ' + btn('tool', t('db.query_keys'), ' data-db-redis-keys="1"') + '</div>' +
       (metricRows ? '<table class="detail">' + metricRows + '</table>' : '') +
-      '<div class="summary">Keys' + dbsize + '（最多显示 100 项）</div>' +
+      '<div class="summary">' + t('db.keys_count', {d: dbsize}) + '</div>' +
       '<div class="log-toolbar">' + keyBtns + '</div>' + valBlock;
   }
 
   function renderSqlitePanel() {
     var res = dbSqliteResult;
     var schemaBlock = res && res.ok
-      ? '<div class="summary">表: ' + esc((res.tables || []).join(', ') || '(空库)') + '</div>' +
-        '<pre class="raw-output">' + esc(res.schema || '(无 schema)') + '</pre>'
+      ? '<div class="summary">' + t('db.schema', {t: esc((res.tables || []).join(', ') || t('db.empty_db'))}) + '</div>' +
+        '<pre class="raw-output">' + esc(res.schema || t('db.no_schema')) + '</pre>'
       : '';
-    return '<div class="summary">' + icon('fileinfo', 'table-icon') + 'SQLite 文件检查（只读）' +
+    return '<div class="summary">' + icon('fileinfo', 'table-icon') + t('db.sqlite') +
       ' <input class="ini-search" data-db-sqlite-path="1" placeholder="/path/to/app.db" value="' + esc(dbSqlitePath) + '">' +
-      ' ' + btn('fileinfo', '查看 Schema', ' data-db-sqlite-inspect="1"') + '</div>' + schemaBlock;
+      ' ' + btn('fileinfo', t('db.view_schema'), ' data-db-sqlite-inspect="1"') + '</div>' + schemaBlock;
   }
 
   function renderDatabases(data) {
@@ -938,21 +1211,20 @@
       return '<tr><td><strong>' + icon(DB_ICONS[it.id] || 'fileinfo', 'table-icon') + esc(it.label) + '</strong></td>' +
         '<td>' + (it.client ? '<code>' + esc(it.client) + '</code>' : '-') + '</td>' +
         '<td>' + esc(it.client_version || '-') + '</td>' +
-        '<td>' + (it.port ? esc(it.port) + (it.listening ? ' · 监听中' : ' · 未监听') : '本地文件') + '</td>' +
+        '<td>' + (it.port ? esc(it.port) + (it.listening ? t('db.listening') : t('db.not_listening')) : t('db.local_file')) + '</td>' +
         '<td>' + dbStatusBadge(it.status) + '</td>' +
         '<td class="path" title="' + esc(it.detail || '') + '">' + esc(it.detail || '-') + '</td></tr>';
-    }).join('') || '<tr><td colspan="6">未检测到数据库客户端或服务</td></tr>';
-    var html = '<div class="summary">已检测到 ' + items.length + ' 个数据库客户端 / 服务 · ' +
-      containers.length + ' 个数据库容器（仅展示实际存在项）</div>' +
-      '<table><thead><tr><th>Database</th><th>Client</th><th>Client Version</th><th>Port</th><th>Status</th><th>Detail</th></tr></thead><tbody>' +
+    }).join('') || '<tr><td colspan="6">' + t('empty.no_db') + '</td></tr>';
+    var html = '<div class="summary">' + t('db.summary', {n: items.length, c: containers.length}) + '</div>' +
+      '<table><thead><tr><th>Database</th><th>Client</th><th>' + t('common.version') + '</th><th>Port</th><th>' + t('common.status') + '</th><th>Detail</th></tr></thead><tbody>' +
       rows + '</tbody></table>';
     if (containers.length) {
       var crows = containers.map(function (c) {
         return '<tr><td><strong>' + icon('podman', 'table-icon') + esc(c.name) + '</strong></td><td>' + esc(c.image) + '</td>' +
           '<td class="path">' + esc(c.ports || '-') + '</td></tr>';
       }).join('');
-      html += '<div class="summary">数据库容器（Docker）</div>' +
-        '<table><thead><tr><th>Container</th><th>Image</th><th>Ports</th></tr></thead><tbody>' + crows + '</tbody></table>';
+      html += '<div class="summary">' + t('db.containers') + '</div>' +
+        '<table><thead><tr><th>' + t('common.container') + '</th><th>' + t('common.image') + '</th><th>' + t('common.ports') + '</th></tr></thead><tbody>' + crows + '</tbody></table>';
     }
     if (items.some(function (it) { return it.id === 'redis' && it.listening; })) {
       html += renderRedisPanel();
@@ -1000,13 +1272,13 @@
     if (cmd !== 'apt' && cmd !== 'systemd') stopAsyncPoll(cmd);
     if (cmd === 'apt') {
       startAsyncInventory('apt', 'package_inventory',
-        '正在后台读取包管理数据…（每 5 秒轮询状态）',
+        t('loading.bg_packages'),
         function (data) { render(data); }, !!force);
       return;
     }
     if (cmd === 'systemd') {
       startAsyncInventory('systemd', 'service_inventory',
-        '正在后台读取服务列表…（每 5 秒轮询状态）',
+        t('loading.bg_services'),
         function (data) { render(data); }, !!force);
       return;
     }
@@ -1015,7 +1287,7 @@
     if (!force && cmd === 'app_info' && overviewCache) {
       render(overviewCache);
     } else {
-      panel.innerHTML = renderLoadingState('正在加载', '正在读取模块数据…', {skeleton: false});
+      panel.innerHTML = renderLoadingState(t('loading.title'), t('loading.desc'), {skeleton: false});
     }
     invoke(cmd, p)
       .then(function (data) {
@@ -1026,7 +1298,7 @@
         render(data);
       }, function (err) {
         refreshSpin(false);
-        panel.innerHTML = renderLoadingState('加载失败', '错误: ' + err.message, {
+        panel.innerHTML = renderLoadingState(t('loading.failed'), t('common.error') + ': ' + err.message, {
           error: true, retryCmd: cmd
         });
       });
@@ -1172,11 +1444,11 @@
     var p = {target: dockerLogsTarget, lines: dockerLogLines};
     if (force) p.refresh = true;
     invoke('docker_logs', p).then(function (res) {
-      dockerLogsContent = res.ok ? (res.content || '(无日志输出)') :
-        ('错误: ' + (res.error || res.content || '读取日志失败'));
+      dockerLogsContent = res.ok ? (res.content || t('empty.no_log_output')) :
+        (t('common.error') + ': ' + (res.error || res.content || t('action.err_logs')));
       if (dockerData) panel.innerHTML = renderDocker(dockerData);
     }, function (err) {
-      dockerLogsContent = '错误: ' + err.message;
+      dockerLogsContent = t('common.error') + ': ' + err.message;
       if (dockerData) panel.innerHTML = renderDocker(dockerData);
     });
   }
@@ -1201,7 +1473,7 @@
       dockerCtrl.disabled = true;
       invoke('docker_' + dAction, {target: dTarget}).then(function (res) {
         if (res.ok) load('docker', true);
-        else showActionError(res.error || res.output || 'docker 操作失败');
+        else showActionError(res.error || res.output || t('action.err_docker'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1210,7 +1482,7 @@
     var dockerLogsBtn = e.target.closest('button[data-docker-logs]');
     if (dockerLogsBtn) {
       dockerLogsTarget = dockerLogsBtn.getAttribute('data-docker-logs');
-      dockerLogsContent = '正在加载…';
+      dockerLogsContent = t('action.loading');
       dockerLogFilter = '';
       dockerView = 'logs';
       dockerPruneConfirm = '';
@@ -1228,7 +1500,7 @@
       imgRemove.disabled = true;
       invoke('docker_image_remove', {image: imgRef}).then(function (res) {
         if (res.ok) load('docker', true);
-        else showActionError(res.error || res.output || '镜像删除失败');
+        else showActionError(res.error || res.output || t('action.err_image'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1246,7 +1518,7 @@
       pruneBtn.disabled = true;
       invoke('docker_prune_' + pruneKind, {}).then(function (res) {
         if (res.ok) load('docker', true);
-        else showActionError(res.error || res.output || '镜像清理失败');
+        else showActionError(res.error || res.output || t('action.err_image'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1266,7 +1538,7 @@
     if (dbRedisKeysBtn) {
       dbRedisKeysBtn.disabled = true;
       invoke('db_redis_keys', {pattern: dbRedisPattern}).then(function (res) {
-        if (!res.ok) showActionError(res.error || 'redis keys 查询失败');
+        if (!res.ok) showActionError(res.error || t('action.err_redis_info'));
         else {
           dbRedisKeys = res;
           if (dbData) panel.innerHTML = renderDatabases(dbData);
@@ -1280,7 +1552,7 @@
     if (dbRedisKey) {
       dbRedisValue = null;
       invoke('db_redis_get', {key: dbRedisKey.getAttribute('data-db-redis-key')}).then(function (res) {
-        if (!res.ok) showActionError(res.error || 'redis get 失败');
+        if (!res.ok) showActionError(res.error || t('action.err_redis_get'));
         else {
           dbRedisValue = res;
           if (dbData) panel.innerHTML = renderDatabases(dbData);
@@ -1305,7 +1577,7 @@
           dbRedisKeys = null;
           dbRedisValue = null;
           load('databases', true);
-        } else showActionError(res.error || res.output || 'FLUSHDB 失败');
+        } else showActionError(res.error || res.output || t('action.err_flush'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1315,7 +1587,7 @@
     if (dbSqliteBtn) {
       dbSqliteBtn.disabled = true;
       invoke('db_sqlite_inspect', {path: dbSqlitePath}).then(function (res) {
-        if (!res.ok) showActionError(res.error || 'SQLite 检查失败');
+        if (!res.ok) showActionError(res.error || t('action.err_sqlite'));
         else {
           dbSqliteResult = res;
           if (dbData) panel.innerHTML = renderDatabases(dbData);
@@ -1339,7 +1611,7 @@
       serviceCtrl.disabled = true;
       invoke('service_' + sAction, {unit: sUnit, scope: sScope}).then(function (res) {
         if (res.ok) load('systemd', true);
-        else showActionError(res.error || res.output || 'service 操作失败');
+        else showActionError(res.error || res.output || t('action.err_service'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1356,7 +1628,7 @@
       aptSearchBtn.disabled = true;
       invoke('apt_search', {q: aptQuery}).then(function (res) {
         aptSearchResults = res.items || [];
-        if (!res.ok) showActionError(res.error || 'apt 搜索失败');
+        if (!res.ok) showActionError(res.error || t('action.err_apt_search'));
         if (aptData) panel.innerHTML = renderApt(aptData);
       }, function (err) {
         showActionError(err.message);
@@ -1372,7 +1644,7 @@
       if (aPkg) ap.package = aPkg;
       invoke('apt_' + aAction, ap).then(function (res) {
         if (res.ok) load('apt', true);
-        else showActionError(res.error || res.output || 'apt 操作失败');
+        else showActionError(res.error || res.output || t('action.err_apt'));
       }, function (err) {
         showActionError(err.message);
       });
@@ -1389,7 +1661,7 @@
     if (openLogs) {
       logCategory = openLogs.getAttribute('data-open-logs');
       logSource = '';
-      select('logs', '日志');
+      select('logs', t('nav.logs'));
       return;
     }
     var logBtn = e.target.closest('button[data-log-source]');
@@ -1409,10 +1681,14 @@
       dp.name = extName;
       extDetail.disabled = true;
       invoke('extension_detail', dp).then(function (res) {
-        if (res.ok) panel.innerHTML = renderExtensionDetail(res);
-        else panel.textContent = '错误: ' + (res.error || 'detail failed');
+        if (res.ok) {
+          iniData = res;
+          panel.innerHTML = renderExtensionDetail(res);
+        } else {
+          showActionError(res.error || 'detail failed');
+        }
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        showActionError(err.message);
       });
       return;
     }
@@ -1428,11 +1704,11 @@
         if (res.ok) {
           load('fpm_status');
         } else {
-          panel.textContent = '错误: ' + (res.error || 'fpm control failed') +
-            (res.output ? '\n' + res.output : '');
+          showActionError((res.error || 'fpm control failed') +
+            (res.output ? '\n' + res.output : ''));
         }
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        showActionError(err.message);
       });
       return;
     }
@@ -1461,10 +1737,14 @@
       fpmSave.disabled = true;
       invoke('fpm_config_set', fp).then(function (res) {
         fpmEditing = '';
-        if (res.ok && fpmData) panel.innerHTML = renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
-        else panel.textContent = '错误: ' + (res.error || 'FPM config update failed');
+        if (res.ok && fpmData) {
+          showToast(t('toast.saved'), 'ok');
+          panel.innerHTML = renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
+        } else {
+          showActionError(res.error || 'FPM config update failed');
+        }
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        showActionError(err.message);
       });
       return;
     }
@@ -1494,13 +1774,13 @@
       invoke('phpini_set', p).then(function (res) {
         iniEditing = '';
         if (res.ok) {
-          showToast('配置已保存', 'ok');
+          showToast(t('toast.saved'), 'ok');
           panel.innerHTML = renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
         } else {
           showActionError(res.error || 'update failed');
         }
       }, function (err) {
-        panel.textContent = '错误: ' + err.message;
+        showActionError(err.message);
       });
       return;
     }
@@ -1514,7 +1794,7 @@
       toggle.disabled = true;
       invoke('extension_toggle', p).then(function (res) {
         if (res.ok) {
-          showToast('扩展状态已更新', 'ok');
+          showToast(t('toast.ext_updated'), 'ok');
           panel.innerHTML = renderExtensions({install: res.install, items: res.items});
         } else {
           showActionError(res.error || 'toggle failed');
@@ -1547,5 +1827,7 @@
   window.addEventListener('DOMContentLoaded', function () {
     select('php_list', 'PHP');
     invoke('app_info', {}).then(function (data) { overviewCache = data; }, function () {});
+    // Warm static caches in a detached child after the window is visible.
+    invoke('warmup_start', {}).catch(function () {});
   });
 })();

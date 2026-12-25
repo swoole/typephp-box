@@ -19,14 +19,15 @@
 <main class="content">
   <header class="topbar">
     <div class="tabs">
-      <button class="tab active" data-cmd="php_list">Version</button>
-      <button class="tab" data-cmd="fpm_status">FPM</button>
-      <button class="tab" data-cmd="nginx_status">Nginx</button>
-      <button class="tab" data-cmd="extension_list">Extensions</button>
-      <button class="tab" data-cmd="phpini_get">php.ini</button>
-      <button class="tab" data-cmd="logs">Logs</button>
+      <button class="tab active" data-cmd="php_list" data-i18n="tab.version">Version</button>
+      <button class="tab" data-cmd="fpm_status" data-i18n="tab.fpm">FPM</button>
+      <button class="tab" data-cmd="nginx_status" data-i18n="tab.nginx">Nginx</button>
+      <button class="tab" data-cmd="extension_list" data-i18n="tab.extensions">Extensions</button>
+      <button class="tab" data-cmd="phpini_get" data-i18n="tab.phpini">php.ini</button>
+      <button class="tab" data-cmd="logs" data-i18n="tab.logs">Logs</button>
     </div>
     <div class="header-right">
+      <button class="lang-toggle" id="lang-toggle" title="Switch to English">EN</button>
       <button class="theme-toggle" id="theme-toggle" title="切换明亮/暗黑主题"><!--ICON:eye--><span class="theme-label">明亮</span></button>
       <span id="header-icons" class="refresh-btn" title="刷新当前页面"><!--ICON:icon_refresh--></span>
     </div>

@@ -13,6 +13,11 @@ function typephp_icon_data_uri(string $name): string
 
 function main(): void
 {
+    // Detached cache-warmup child launched after the GUI is up. Never opens a WebView.
+    if (getenv('TYPEPHP_FLYENV_WARMUP') === '1') {
+        typephp_preload_cache();
+        return;
+    }
     $nav = new Navigation();
     $html = (string)file_get_contents(__DIR__ . '/../ui/index.html');
     $css = (string)file_get_contents(__DIR__ . '/../ui/style.css');
@@ -23,7 +28,16 @@ function main(): void
     if ($theme !== 'light') {
         $theme = 'dark';
     }
-    $html = str_replace('<html lang="zh-CN">', '<html lang="zh-CN" data-theme="' . $theme . '">', $html);
+    $langFile = typephp_home_dir() . '/.typephp/flyenv-lang';
+    $lang = is_file($langFile) ? trim((string)file_get_contents($langFile)) : 'zh';
+    if ($lang !== 'en') {
+        $lang = 'zh';
+    }
+    $html = str_replace(
+        '<html lang="zh-CN">',
+        '<html lang="' . $lang . '" data-theme="' . $theme . '" data-lang="' . $lang . '">',
+        $html
+    );
     $installFile = typephp_home_dir() . '/.typephp/flyenv-install';
     $initialInstall = is_file($installFile) ? trim((string)file_get_contents($installFile)) : '';
     if (strpos($initialInstall, '"') !== false || strpos($initialInstall, "\n") !== false
@@ -59,6 +73,7 @@ function main(): void
         '<script>window.typephpIcons=' . (string)json_encode($iconMap) . ';</script>',
         $html
     );
-    typephp_preload_cache();
+    // Static cache warmup runs in a detached child started by the UI; doing it
+    // here would block the WebView window from appearing for several seconds.
     webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
 }

@@ -64,13 +64,82 @@ function typephp_probe_bin_map(array $names): array
     return $found;
 }
 
+/** Render a version probe command for the current platform. */
+function typephp_version_cmd_for(string $binPath, string $template): string
+{
+    if (typephp_is_windows()) {
+        if ($template === 'PSWINDOWS') {
+            return '& ' . typephp_ps_quote($binPath)
+                . ' -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"';
+        }
+        if ($template === 'CMDVERSION') {
+            return '& ' . typephp_ps_quote($binPath) . ' /c ver';
+        }
+        $cmd = str_replace('%s', typephp_ps_quote($binPath), $template);
+        return str_replace('2>/dev/null', '2>$null', $cmd);
+    }
+    return str_replace('%s', escapeshellarg($binPath), $template);
+}
+
+/** Run a single version probe. */
 function typephp_probe_version(string $binPath, string $template): string
 {
-    $cmd = str_replace('%s', escapeshellarg($binPath), $template);
+    $cmd = typephp_version_cmd_for($binPath, $template);
     if (typephp_is_windows()) {
-        $cmd = typephp_win_cmd($cmd);
+        return typephp_probe_first_line(typephp_ps_run($cmd));
     }
     return typephp_probe_first_line(typephp_timeout_cmd('3s', $cmd));
+}
+
+/** Batch version probes into a single shell invocation.
+ *  Keeping this to one process avoids seconds of UI stalls on Windows. */
+function typephp_probe_versions_batch(array $probes): array
+{
+    if (count($probes) === 0) {
+        return [];
+    }
+    $out = '';
+    if (typephp_is_windows()) {
+        $lines = ['$ProgressPreference="SilentlyContinue";[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;'];
+        foreach ($probes as $key => $probe) {
+            $tpl = (string)$probe['template'];
+            $suffix = (strpos($tpl, '2>&1') !== false || strpos($tpl, '2>$null') !== false)
+                ? '' : ' 2>$null';
+            $lines[] = "'__TPV_" . (string)$key . "__'";
+            $lines[] = 'try { ' . typephp_version_cmd_for((string)$probe['bin'], $tpl)
+                . $suffix . ' | Select-Object -First 3 } catch {}';
+        }
+        $out = (string)preg_replace('/\r/', '', typephp_ps_run(implode('; ', $lines)));
+    } else {
+        $lines = [];
+        foreach ($probes as $key => $probe) {
+            $tpl = (string)$probe['template'];
+            $suffix = (strpos($tpl, '2>&1') !== false || strpos($tpl, '2>/dev/null') !== false)
+                ? '' : ' 2>/dev/null';
+            $lines[] = 'echo __TPV_' . (string)$key . '__';
+            $lines[] = typephp_version_cmd_for((string)$probe['bin'], $tpl)
+                . $suffix . ' | head -n 3';
+        }
+        $script = '/bin/sh -c ' . escapeshellarg(implode('; ', $lines));
+        $out = (string)shell_exec(typephp_timeout_cmd('20s', $script));
+    }
+    $versions = [];
+    $key = '';
+    foreach (explode("\n", $out) as $line) {
+        $line = trim((string)$line);
+        $line = preg_replace('/\x1b\[[0-9;]*m/', '', $line);
+        if (strpos($line, '__TPV_') === 0 && substr($line, -2) === '__') {
+            $key = substr($line, 6, strlen($line) - 8);
+            continue;
+        }
+        if ($key !== '' && $line !== '') {
+            if (!isset($versions[$key])) {
+                $versions[$key] = $line;
+            }
+            $key = '';
+        }
+    }
+    return $versions;
 }
 
 /** Catalog of runtime families to look for; only detected ones are reported. */
@@ -108,7 +177,7 @@ function typephp_language_catalog(): array
             'version' => '%s --version 2>/dev/null', 'env' => 'GEM_HOME,RBENV_ROOT',
             'tools' => 'gem,bundle,bundler'],
         ['id' => 'perl', 'label' => 'Perl', 'bins' => 'perl',
-            'version' => '%s -v 2>/dev/null', 'env' => 'PERL5LIB', 'tools' => 'cpan,cpanm'],
+            'version' => '%s -v 2>&1', 'env' => 'PERL5LIB', 'tools' => 'cpan,cpanm'],
         ['id' => 'lua', 'label' => 'Lua', 'bins' => 'lua,lua5.4,lua5.3',
             'version' => '%s -v 2>&1', 'env' => 'LUA_PATH,LUA_CPATH', 'tools' => 'luarocks'],
         ['id' => 'zig', 'label' => 'Zig', 'bins' => 'zig',
@@ -147,9 +216,21 @@ function typephp_language_catalog(): array
         ['id' => 'cpp', 'label' => 'C / C++', 'bins' => 'gcc,clang',
             'version' => '%s --version 2>/dev/null', 'env' => 'CC,CXX',
             'tools' => 'g++,clang++,make,cmake,ninja'],
-        ['id' => 'shell', 'label' => 'Shell', 'bins' => 'bash,zsh,fish',
-            'version' => '%s --version 2>/dev/null', 'env' => 'SHELL', 'tools' => ''],
     ];
+    if (typephp_is_windows()) {
+        // Windows has no POSIX shell language runtime; report the native
+        // command-line shells instead of WSL's bash.exe shim.
+        $catalog[] = ['id' => 'powershell', 'label' => 'PowerShell',
+            'bins' => 'pwsh,powershell', 'version' => 'PSWINDOWS',
+            'env' => 'PSModulePath', 'tools' => ''];
+        $catalog[] = ['id' => 'cmd', 'label' => 'Command Prompt (CMD)',
+            'bins' => 'cmd', 'version' => 'CMDVERSION',
+            'env' => 'COMSPEC', 'tools' => ''];
+    } else {
+        $catalog[] = ['id' => 'shell', 'label' => 'Shell', 'bins' => 'bash,zsh,fish',
+            'version' => '%s --version 2>/dev/null', 'env' => 'SHELL', 'tools' => ''];
+    }
+    return $catalog;
 }
 
 /** Detect installed language runtimes and expose only those actually found. */
@@ -179,6 +260,47 @@ function typephp_cmd_languages(): array
         }
     }
     $bins = typephp_probe_bin_map($names);
+
+    // Collect every version probe first, then execute them in one shell call.
+    $probes = [];
+    $probeKeys = [];
+    $mainKeys = [];
+    $toolKeys = [];
+    foreach ($catalog as $entry) {
+        $chosen = '';
+        foreach (explode(',', $entry['bins']) as $bin) {
+            if (isset($bins[$bin])) {
+                $chosen = $bin;
+                break;
+            }
+        }
+        if ($chosen === '') {
+            continue;
+        }
+        $sig = $bins[$chosen] . '|' . (string)$entry['version'];
+        if (!isset($probeKeys[$sig])) {
+            $key = (string)count($probes);
+            $probeKeys[$sig] = $key;
+            $probes[$key] = ['bin' => $bins[$chosen], 'template' => (string)$entry['version']];
+        }
+        $mainKeys[$entry['id']] = $probeKeys[$sig];
+        if ($entry['tools'] !== '') {
+            foreach (explode(',', $entry['tools']) as $tool) {
+                if (!isset($bins[$tool]) || isset($toolKeys[$tool])) {
+                    continue;
+                }
+                $tsig = $bins[$tool] . '|%s --version 2>&1';
+                if (!isset($probeKeys[$tsig])) {
+                    $tkey = (string)count($probes);
+                    $probeKeys[$tsig] = $tkey;
+                    $probes[$tkey] = ['bin' => $bins[$tool], 'template' => '%s --version 2>&1'];
+                }
+                $toolKeys[$tool] = $probeKeys[$tsig];
+            }
+        }
+    }
+    $versions = typephp_probe_versions_batch($probes);
+
     $items = [];
     foreach ($catalog as $entry) {
         $chosen = '';
@@ -201,7 +323,7 @@ function typephp_cmd_languages(): array
                     $tools[] = [
                         'name' => $tool,
                         'path' => $bins[$tool],
-                        'version' => typephp_probe_version($bins[$tool], '%s --version 2>&1'),
+                        'version' => isset($versions[$toolKeys[$tool]]) ? $versions[$toolKeys[$tool]] : '',
                         'installed' => true,
                     ];
                 }
@@ -211,7 +333,7 @@ function typephp_cmd_languages(): array
             'id' => $entry['id'],
             'label' => $entry['label'],
             'installed' => true,
-            'version' => typephp_probe_version($bins[$chosen], $entry['version']),
+            'version' => isset($versions[$mainKeys[$entry['id']]]) ? $versions[$mainKeys[$entry['id']]] : '',
             'path' => $bins[$chosen],
             'env' => $env,
             'tools' => $tools,

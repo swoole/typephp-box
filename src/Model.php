@@ -31,6 +31,25 @@ enum ModuleId: string
         return $this->desktopLabel();
     }
 
+    public function labelKey(): string
+    {
+        if (typephp_is_windows()) {
+            return match ($this) {
+                self::Systemd => 'nav.windows_services',
+                self::Apt => 'nav.winget',
+                default => 'nav.' . $this->value,
+            };
+        }
+        if (typephp_is_macos()) {
+            return match ($this) {
+                self::Systemd => 'nav.launchd',
+                self::Apt => 'nav.homebrew',
+                default => 'nav.' . $this->value,
+            };
+        }
+        return 'nav.' . $this->value;
+    }
+
     private function desktopLabel(): string
     {
         return match ($this) {
@@ -156,15 +175,17 @@ final class Navigation
         $html = '';
         $i = 0;
         $group = '';
+        $groupIndex = 0;
         foreach ($this->order as $id) {
             if ($id->group() !== $group) {
                 $group = $id->group();
-                $html .= '    <div class="nav-group">' . $group . "</div>\n";
+                $html .= '    <div class="nav-group" data-i18n="group' . $groupIndex . '">' . $group . "</div>\n";
+                $groupIndex++;
             }
             $active = $i === 0 ? ' class="active"' : '';
             $html .= '    <button data-cmd="' . $id->value . '"' . $active . '>'
                 . '<!--ICON:' . $id->icon() . '-->'
-                . '<span class="nav-label">' . $this->labels[$i] . '</span>'
+                . '<span class="nav-label" data-i18n="' . $id->labelKey() . '">' . $this->labels[$i] . '</span>'
                 . "</button>\n";
             $i++;
         }
