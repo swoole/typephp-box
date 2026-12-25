@@ -441,7 +441,14 @@ function typephp_ipc_selftest(): string
             $errors[] = substr($raw, 0, 80) . ' -> ' . substr($res, 0, 200);
         }
     }
+    $assetCss = strlen(typephp_asset_read('ui/style.css'));
+    $assetLogo = strlen(typephp_asset_read('ui/assets/logo.png'));
+    $assetOk = $assetCss > 0 && $assetLogo > 0
+        && typephp_asset_read('../src/main.php') === ''
+        && !typephp_origin_allowed('https://evil.example')
+        && !typephp_command_allowed('evil_cmd');
     return 'ok=' . $ok . ' failed=' . $failed
+        . ' asset=' . ($assetOk ? 'ok' : 'fail')
         . ' jobs=' . implode(',', $jobs)
         . ' errors=' . implode(' | ', $errors);
 }

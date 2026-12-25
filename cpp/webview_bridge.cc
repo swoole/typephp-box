@@ -12,6 +12,9 @@ using namespace php;
 
 static std::string g_dispatcher;
 static bool g_selftest = false;
+static webview_t *g_webview = NULL;
+static std::string g_event_handler;
+static std::string g_csp;
 
 static void typephp_dispatch_message(const char *request_json, void *userdata) {
     static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
@@ -70,10 +73,11 @@ static Int typephp_headless_selftest() {
     if (end != std::string::npos) {
         jobs = jobs.substr(0, end);
     }
-    size_t comma = jobs.find(',');
+    std::string comma = ",";
+    size_t sep = jobs.find(comma);
     std::string ids[2] = {
-        comma == std::string::npos ? jobs : jobs.substr(0, comma),
-        comma == std::string::npos ? "" : jobs.substr(comma + 1)
+        sep == std::string::npos ? jobs : jobs.substr(0, sep),
+        sep == std::string::npos ? "" : jobs.substr(sep + 1)
     };
     for (int i = 0; i < 2; i++) {
         if (ids[i].empty()) {
@@ -93,6 +97,126 @@ static Int typephp_headless_selftest() {
         printf("ASYNC_RESULT=%s\n", last.c_str());
         fflush(stdout);
     }
+    return 1;
+}
+
+/* Shared helpers used by all three backends. */
+extern "C" {
+
+const char *typephp_webview_get_csp(void) {
+    return g_csp.empty() ? NULL : g_csp.c_str();
+}
+
+const char *typephp_webview_mime_for(const char *path) {
+    if (path == NULL) return "application/octet-stream";
+    std::string p(path);
+    size_t dot = p.rfind('.');
+    if (dot == std::string::npos) return "application/octet-stream";
+    std::string ext = p.substr(dot);
+    if (ext == ".html" || ext == ".htm") return "text/html; charset=utf-8";
+    if (ext == ".css") return "text/css; charset=utf-8";
+    if (ext == ".js" || ext == ".mjs") return "application/javascript; charset=utf-8";
+    if (ext == ".json") return "application/json; charset=utf-8";
+    if (ext == ".svg") return "image/svg+xml";
+    if (ext == ".png") return "image/png";
+    if (ext == ".jpg" || ext == ".jpeg") return "image/jpeg";
+    if (ext == ".gif") return "image/gif";
+    if (ext == ".ico") return "image/x-icon";
+    if (ext == ".woff2") return "font/woff2";
+    if (ext == ".txt" || ext == ".log") return "text/plain; charset=utf-8";
+    return "application/octet-stream";
+}
+
+char *typephp_webview_inject_csp(const char *html, const char *csp) {
+    if (html == NULL) return NULL;
+    if (csp == NULL || csp[0] == '\0') return strdup(html);
+    std::string escaped;
+    for (const char *p = csp; *p != '\0'; ++p) {
+        if (*p == '"') escaped += "&quot;";
+        else escaped += *p;
+    }
+    std::string meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"";
+    meta += escaped;
+    meta += "\">";
+    std::string doc(html);
+    size_t pos = doc.find("<head");
+    size_t insert = std::string::npos;
+    if (pos != std::string::npos) {
+        size_t end = doc.find('>', pos);
+        if (end != std::string::npos) insert = end + 1;
+    }
+    if (insert == std::string::npos) {
+        pos = doc.find("<html");
+        if (pos != std::string::npos) {
+            size_t end = doc.find('>', pos);
+            if (end != std::string::npos) insert = end + 1;
+        }
+    }
+    if (insert == std::string::npos) insert = 0;
+    doc.insert(insert, meta);
+    return strdup(doc.c_str());
+}
+
+void webview_emit(webview_t *w, const char *event, const char *payload_json) {
+    if (w == NULL || event == NULL) return;
+    std::string js = "window.typephp._emit(\"";
+    for (const char *p = event; *p != '\0'; ++p) {
+        if (*p == '\\' || *p == '"') js += '\\';
+        js += *p;
+    }
+    js += "\",";
+    js += (payload_json != NULL ? payload_json : "null");
+    js += ");";
+    webview_eval(w, js.c_str());
+}
+
+} /* extern "C" */
+
+static int typephp_on_window_event(webview_t *w, int type,
+                                   const char *detail_json, void *userdata) {
+    (void)w;
+    (void)userdata;
+    const char *name = "close_requested";
+    if (type == WEBVIEW_EVENT_RESIZE) name = "resize";
+    else if (type == WEBVIEW_EVENT_FOCUS) name = "focus";
+    else if (type == WEBVIEW_EVENT_BLUR) name = "blur";
+    const char *handler = g_event_handler.empty()
+        ? "typephp_webview_on_event" : g_event_handler.c_str();
+    std::string req = std::string("{\"type\":\"") + name
+        + "\",\"detail\":" + (detail_json != NULL ? detail_json : "{}") + "}";
+    Variant result = call(getFunction(String(handler)),
+                          {String(req.c_str())});
+    return result.toInt() != 0;
+}
+
+static void typephp_on_dialog_result(webview_t *w, const char *result_json,
+                                     void *userdata) {
+    (void)userdata;
+    if (result_json == NULL) return;
+    webview_emit(w, "dialog_result", result_json);
+}
+
+static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
+                                  size_t *out_len, char **out_mime, void *userdata) {
+    (void)userdata;
+    if (path == NULL || out_bytes == NULL || out_len == NULL || out_mime == NULL) {
+        return 0;
+    }
+    Variant data = call(getFunction(String("typephp_asset_read")),
+                        {String(path)});
+    String bytes = data.toString();
+    size_t len = bytes.length();
+    if (len == 0) {
+        return 0;
+    }
+    unsigned char *copy = static_cast<unsigned char *>(malloc(len));
+    if (copy == NULL) {
+        return 0;
+    }
+    memcpy(copy, bytes.data(), len);
+    *out_bytes = copy;
+    *out_len = len;
+    *out_mime = strdup(typephp_webview_mime_for(path));
     return 1;
 }
 
@@ -124,8 +248,15 @@ Int php_webview_open(String title, String html, Int width, Int height,
     if (w == NULL) {
         return 0;
     }
+    g_webview = w;
     webview_set_title(w, title.data());
     webview_set_size(w, static_cast<int>(width), static_cast<int>(height), 1);
+    webview_set_asset_provider(w, typephp_asset_provider, NULL);
+    webview_on_event(w, typephp_on_window_event, NULL);
+    const char *envCsp = getenv("TYPEPHP_WEBVIEW_CSP");
+    if (envCsp != NULL && envCsp[0] != '\0') {
+        webview_set_csp(w, envCsp);
+    }
     if (g_selftest) {
         webview_set_html(w,
             "<html><body>selftest<script>"
@@ -183,5 +314,64 @@ Int php_webview_open(String title, String html, Int width, Int height,
     webview_bind(w, "typephp", typephp_dispatch_message, w);
     webview_run(w);
     webview_destroy(w);
+    g_webview = NULL;
     return 1;
+}
+
+void php_webview_emit(String event, String payload_json) {
+    webview_emit(g_webview, event.data(), payload_json.data());
+}
+
+void php_webview_on_event(String handler) {
+    g_event_handler = std::string(handler.data(), handler.length());
+}
+
+void php_webview_close(Int force) {
+    if (g_webview != NULL) {
+        webview_close(g_webview, static_cast<int>(force));
+    }
+}
+
+void php_webview_dialog_open(String title, String default_dir,
+                             String filters_json, Int multiple) {
+    if (g_webview != NULL) {
+        webview_dialog_open(g_webview, title.data(), default_dir.data(),
+                            filters_json.data(), static_cast<int>(multiple),
+                            typephp_on_dialog_result, NULL);
+    }
+}
+
+void php_webview_dialog_save(String title, String default_path,
+                             String filters_json) {
+    if (g_webview != NULL) {
+        webview_dialog_save(g_webview, title.data(), default_path.data(),
+                            filters_json.data(), typephp_on_dialog_result, NULL);
+    }
+}
+
+void php_webview_dialog_message(String title, String message, Int kind) {
+    if (g_webview != NULL) {
+        webview_dialog_message(g_webview, title.data(), message.data(),
+                               static_cast<int>(kind));
+    }
+}
+
+void php_webview_dialog_confirm(String title, String message) {
+    if (g_webview != NULL) {
+        webview_dialog_confirm(g_webview, title.data(), message.data(),
+                               typephp_on_dialog_result, NULL);
+    }
+}
+
+void php_webview_navigate(String url) {
+    if (g_webview != NULL) {
+        webview_navigate(g_webview, url.data());
+    }
+}
+
+void php_webview_set_csp(String csp) {
+    g_csp = std::string(csp.data(), csp.length());
+    if (g_webview != NULL) {
+        webview_set_csp(g_webview, csp.data());
+    }
 }

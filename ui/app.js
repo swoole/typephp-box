@@ -425,8 +425,32 @@
     });
   }
 
-  function invoke(cmd, payload) {
-    return window.typephp.invoke(cmd, payload || {});
+  function invoke(cmd, payload, opts) {
+    return window.typephp.invoke(cmd, payload || {}, opts);
+  }
+
+  // Native dialogs run asynchronously; the dialog_result event completes the Promise.
+  function waitDialog(cmd, opts) {
+    return new Promise(function (resolve, reject) {
+      var off = window.typephp.on('dialog_result', function (result) {
+        off();
+        resolve(result);
+      });
+      invoke(cmd, opts || {}).catch(function (err) {
+        off();
+        reject(err);
+      });
+    });
+  }
+
+  if (window.typephp && window.typephp.on) {
+    window.typephp.dialog = {
+      open: function (opts) { return waitDialog('dialog_open', opts); },
+      save: function (opts) { return waitDialog('dialog_save', opts); },
+      message: function (opts) { return waitDialog('dialog_message', opts); },
+      confirm: function (opts) { return waitDialog('dialog_confirm', opts); }
+    };
+    window.typephp.on('window_event', function () {});
   }
 
   // Slow inventory reads run in a detached background shell job. The UI thread

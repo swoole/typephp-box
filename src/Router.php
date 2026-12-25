@@ -14,8 +14,57 @@ function typephp_dispatch(string $request_json): string
     $cmd = is_array($req) && isset($req['cmd']) ? (string)$req['cmd'] : '';
     $payload = is_array($req) && isset($req['payload']) && is_array($req['payload'])
         ? $req['payload'] : [];
+    $origin = is_array($req) && isset($req['origin']) ? (string)$req['origin'] : '';
 
     try {
+        if (!typephp_origin_allowed($origin) || !typephp_command_allowed($cmd)) {
+            return typephp_ipc_json(['id' => $id, 'ok' => false,
+                'error' => 'command not allowed']);
+        }
+        if ($cmd === 'dialog_open') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'Select file';
+            $dir = isset($payload['default_dir']) ? (string)$payload['default_dir'] : '';
+            $filters = isset($payload['filters']) && is_array($payload['filters'])
+                ? (string)json_encode($payload['filters']) : '[]';
+            $multiple = isset($payload['multiple']) && $payload['multiple'] === true ? 1 : 0;
+            webview_dialog_open($title, $dir, $filters, $multiple);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
+        }
+        if ($cmd === 'dialog_save') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'Save file';
+            $path = isset($payload['default_path']) ? (string)$payload['default_path'] : '';
+            $filters = isset($payload['filters']) && is_array($payload['filters'])
+                ? (string)json_encode($payload['filters']) : '[]';
+            webview_dialog_save($title, $path, $filters);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
+        }
+        if ($cmd === 'dialog_message') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $message = isset($payload['message']) ? (string)$payload['message'] : '';
+            $kind = isset($payload['kind']) ? (int)$payload['kind'] : 0;
+            webview_dialog_message($title, $message, $kind);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['shown' => true]]);
+        }
+        if ($cmd === 'dialog_confirm') {
+            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $message = isset($payload['message']) ? (string)$payload['message'] : '';
+            webview_dialog_confirm($title, $message);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
+        }
+        if ($cmd === 'window_close') {
+            $force = isset($payload['force']) && $payload['force'] === true ? 1 : 0;
+            webview_close($force);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
+        }
+        if ($cmd === 'window_navigate') {
+            $url = isset($payload['url']) ? (string)$payload['url'] : '';
+            if (strpos($url, 'typephp://') !== 0) {
+                return typephp_ipc_json(['id' => $id, 'ok' => false,
+                    'error' => 'only typephp:// navigation is allowed']);
+            }
+            webview_navigate($url);
+            return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['ok' => true]]);
+        }
         if ($cmd === 'theme_set') {
             $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
             $dir = typephp_home_dir() . '/.typephp';

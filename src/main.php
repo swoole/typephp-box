@@ -1,14 +1,11 @@
 <?php
 
-function typephp_icon_data_uri(string $name): string
+function typephp_icon_url(string $name): string
 {
     $ext = $name === 'logo' ? 'png' : 'svg';
-    $mime = $name === 'logo' ? 'image/png' : 'image/svg+xml';
     $aliases = ['refresh' => 'icon_refresh', 'more' => 'more1'];
     $base = $aliases[$name] ?? $name;
-    $file = __DIR__ . '/../ui/assets/' . $base . '.' . $ext;
-    $data = (string)file_get_contents($file);
-    return 'data:' . $mime . ';base64,' . base64_encode($data);
+    return 'typephp://asset/ui/assets/' . $base . '.' . $ext;
 }
 
 function main(): void
@@ -60,7 +57,7 @@ function main(): void
     ];
     $iconMap = [];
     foreach ($icons as $icon) {
-        $uri = typephp_icon_data_uri($icon);
+        $uri = typephp_icon_url($icon);
         $iconMap[$icon] = $uri;
         $html = str_replace(
             '<!--ICON:' . $icon . '-->',
@@ -75,5 +72,6 @@ function main(): void
     );
     // Static cache warmup runs in a detached child started by the UI; doing it
     // here would block the WebView window from appearing for several seconds.
+    webview_set_csp(typephp_default_csp());
     webview_open('TypePHP FlyEnv', $html, 1180, 760, 'typephp_dispatch');
 }
