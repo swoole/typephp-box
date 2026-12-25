@@ -173,7 +173,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 ### 8.4 Windows（WebView2 + Win32）
 
-- [ ] 已安装 WebView2 Runtime，`WebView2Loader.dll` 与 `typephp-flyenv.exe` 同目录，启动无闪退或白屏；跨会话用户数据目录权限正常
+- [ ] 已安装 WebView2 Runtime，`WebView2Loader.dll` 与 `typephp-flyenv.exe` 同目录，以 GUI 子系统（`no-console: true`）构建、双击启动不弹出终端窗口，首屏无闪退或白屏；跨会话用户数据目录权限正常
 - [ ] `Shell_NotifyIconW` 托盘图标（从内存 ICO 字节构造、不写临时文件）在任务栏通知区域可见，左键/右键菜单及中文文案切换正常
 - [ ] `NOTIFYICONDATAW` 气球通知可见；`CF_UNICODETEXT` 剪贴板中文读写往返一致
 - [ ] `GetOpenFileNameW` / `GetSaveFileNameW` / `MessageBoxW` 对话框结果与前端 Promise 行为正确
