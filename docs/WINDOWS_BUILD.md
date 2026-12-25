@@ -62,3 +62,16 @@ $env:TYPEPHP_IPC_SELFTEST = '1'
 ```
 
 GUI 请在 Windows 桌面直接双击 `typephp-flyenv.exe` 运行。
+
+## WebView2 用户数据目录与跨会话启动
+
+正常桌面启动时，WebView2 用户数据目录为 `%LOCALAPPDATA%\TypePHP\FlyEnvWebView2`。
+
+WebView2 的浏览器子进程由交互桌面会话（Console Session）中的登录用户拉起。若主进程来自
+另一个会话/账户（如 SSH、服务或提权终端），主进程的 `%LOCALAPPDATA%` 属于另一用户，浏览器
+无权写入，会出现弹窗「无法创建数据目录 / Microsoft Edge 无法读取和写入其数据目录」并白屏。
+
+`cpp/windows/webview_win.cc` 通过 `ProcessIdToSessionId()` 与 `WTSGetActiveConsoleSessionId()`
+判断两者是否处于同一会话：跨会话启动时向 `CreateCoreWebView2EnvironmentWithOptions()` 传
+`nullptr`，让 WebView2 使用默认数据目录（exe 同目录下的 `<exe>.WebView2`）；该目录已被
+`.gitignore` 忽略。如需避免跨用户数据目录冲突，请始终在登录用户的桌面会话中双击运行。
