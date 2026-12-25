@@ -38,12 +38,16 @@ function typephp_probe_bin_map(array $names): array
         return [];
     }
     if (typephp_is_windows()) {
-        $parts = [];
+        // One Get-Command call with all names is far faster than N sequential calls.
+        $quoted = [];
         foreach ($clean as $bin) {
-            $parts[] = '$c=@(Get-Command ' . $bin . ' -ErrorAction SilentlyContinue | Where-Object {$_.Source}); '
-                . 'if($c.Count -gt 0){' . typephp_ps_quote($bin) . ' + "=" + $c[0].Source}';
+            $quoted[] = typephp_ps_quote($bin);
         }
-        $out = (string)preg_replace('/\r/', '', typephp_ps_run(implode('; ', $parts)));
+        $ps = '$seen=@{}; Get-Command ' . implode(',', $quoted)
+            . ' -ErrorAction SilentlyContinue | Where-Object {$_.Source} | ForEach-Object {'
+            . "\$n=\$_.Name -replace '\\.[^.]+$','';"
+            . 'if(-not $seen.ContainsKey($n)){$seen[$n]=1; $n + "=" + $_.Source}}';
+        $out = (string)preg_replace('/\r/', '', typephp_ps_run($ps));
     } else {
         $loop = 'for b in ' . implode(' ', $clean) . '; do p=$(command -v "$b" 2>/dev/null); ' .
             'if [ -n "$p" ]; then echo "$b=$p"; fi; done';
@@ -69,13 +73,16 @@ function typephp_version_cmd_for(string $binPath, string $template): string
 {
     if (typephp_is_windows()) {
         if ($template === 'PSWINDOWS') {
+            // Single quotes keep $PSVersionTable intact until the probed
+            // child PowerShell expands it; double quotes would interpolate
+            // the parent process version instead.
             return '& ' . typephp_ps_quote($binPath)
-                . ' -NoProfile -Command "$PSVersionTable.PSVersion.ToString()"';
+                . " -NoProfile -Command '\$PSVersionTable.PSVersion.ToString()'";
         }
         if ($template === 'CMDVERSION') {
             return '& ' . typephp_ps_quote($binPath) . ' /c ver';
         }
-        $cmd = str_replace('%s', typephp_ps_quote($binPath), $template);
+        $cmd = str_replace('%s', '& ' . typephp_ps_quote($binPath), $template);
         return str_replace('2>/dev/null', '2>$null', $cmd);
     }
     return str_replace('%s', escapeshellarg($binPath), $template);
@@ -103,7 +110,8 @@ function typephp_probe_versions_batch(array $probes): array
         $lines = ['$ProgressPreference="SilentlyContinue";[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;'];
         foreach ($probes as $key => $probe) {
             $tpl = (string)$probe['template'];
-            $suffix = (strpos($tpl, '2>&1') !== false || strpos($tpl, '2>$null') !== false)
+            $suffix = (strpos($tpl, '2>&1') !== false || strpos($tpl, '2>$null') !== false
+                || strpos($tpl, '2>/dev/null') !== false)
                 ? '' : ' 2>$null';
             $lines[] = "'__TPV_" . (string)$key . "__'";
             $lines[] = 'try { ' . typephp_version_cmd_for((string)$probe['bin'], $tpl)
@@ -142,8 +150,8 @@ function typephp_probe_versions_batch(array $probes): array
     return $versions;
 }
 
-/** Catalog of runtime families to look for; only detected ones are reported. */
-function typephp_language_catalog(): array
+/** Base catalog of runtime families; only detected ones are reported. */
+function typephp_language_catalog_base(): array
 {
     return [
         ['id' => 'node', 'label' => 'Node.js', 'bins' => 'node',
@@ -217,19 +225,30 @@ function typephp_language_catalog(): array
             'version' => '%s --version 2>/dev/null', 'env' => 'CC,CXX',
             'tools' => 'g++,clang++,make,cmake,ninja'],
     ];
+}
+
+/** Platform-specific command-line shell entries prepended to the catalog. */
+function typephp_language_catalog(): array
+{
+    $catalog = typephp_language_catalog_base();
     if (typephp_is_windows()) {
         // Windows has no POSIX shell language runtime; report the native
         // command-line shells instead of WSL's bash.exe shim.
-        $catalog[] = ['id' => 'powershell', 'label' => 'PowerShell',
-            'bins' => 'pwsh,powershell', 'version' => 'PSWINDOWS',
-            'env' => 'PSModulePath', 'tools' => ''];
-        $catalog[] = ['id' => 'cmd', 'label' => 'Command Prompt (CMD)',
-            'bins' => 'cmd', 'version' => 'CMDVERSION',
-            'env' => 'COMSPEC', 'tools' => ''];
-    } else {
-        $catalog[] = ['id' => 'shell', 'label' => 'Shell', 'bins' => 'bash,zsh,fish',
-            'version' => '%s --version 2>/dev/null', 'env' => 'SHELL', 'tools' => ''];
+        $shells = [
+            ['id' => 'powershell', 'label' => 'PowerShell',
+                'bins' => 'pwsh,powershell', 'version' => 'PSWINDOWS',
+                'env' => 'PSModulePath', 'tools' => ''],
+            ['id' => 'cmd', 'label' => 'Command Prompt (CMD)',
+                'bins' => 'cmd', 'version' => 'CMDVERSION',
+                'env' => 'COMSPEC', 'tools' => ''],
+        ];
+        foreach ($catalog as $entry) {
+            $shells[] = $entry;
+        }
+        return $shells;
     }
+    $catalog[] = ['id' => 'shell', 'label' => 'Shell', 'bins' => 'bash,zsh,fish',
+        'version' => '%s --version 2>/dev/null', 'env' => 'SHELL', 'tools' => ''];
     return $catalog;
 }
 
