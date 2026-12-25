@@ -166,7 +166,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 - [ ] 通过 `scripts/package-macos.sh` 生成 `TypePHP FlyEnv.app`，双击或 `open` 启动为普通 GUI 应用，不弹出 Terminal.app；WKWebView 首屏渲染正常，无卡死或白屏
 - [ ] launchd 服务列表与 Homebrew 包列表异步加载，点击不卡死、不阻塞 UI 渲染
-- [ ] `NSStatusItem` 菜单栏图标与 `NSMenu` 菜单可见，中英文文案切换后菜单立即刷新
+- [ ] `NSStatusItem` 菜单栏显示缩放后的正方形小图标（非长条），`NSMenu` 菜单可见且中英文文案切换后立即刷新
 - [ ] `NSUserNotification` 通知在系统通知中心可见；若系统版本或权限限制导致不显示，记录系统设置项与降级表现
 - [ ] `NSPasteboard` 读写往返一致；`NSOpenPanel` / `NSSavePanel` / `NSAlert` 弹出与结果回调正常
 - [ ] Homebrew 不会被应用自动触发更新；后台作业回收与窗口几何恢复生效
