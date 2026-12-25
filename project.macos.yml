@@ -8,6 +8,7 @@ sources:
   - cpp
 
 ignore:
+  - cpp/linux
   - cpp/windows
 
 embedded-files:

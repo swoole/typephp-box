@@ -1,10 +1,12 @@
 /typephp-flyenv
+/typephp_flyenv
 /typephp-flyenv.exe
 /typephp-flyenv.exe.WebView2/
 /typephp-flyenv.exp
 /typephp-flyenv.lib
 /typephp_flyenv.exp
 /typephp_flyenv.lib
+/sdk/windows/
 /WebView2Loader.dll
 /phpx.dll
 /php8ts.dll

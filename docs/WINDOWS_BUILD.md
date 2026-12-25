@@ -1,0 +1,64 @@
+# Windows 构建说明
+
+## WebView2 Runtime 与 SDK 的区别
+
+Windows 10/11 内置（或可安装）的是 **WebView2 Runtime**，即浏览器引擎本体，提供
+`ICoreWebView2*` COM 接口。应用编译和启动还需要 **WebView2 SDK**：
+
+| 文件 | 作用 | 来源 |
+| --- | --- | --- |
+| `WebView2.h` | COM 接口声明 | NuGet `Microsoft.Web.WebView2` |
+| `WebView2Loader.dll.lib` | 链接期导入库 | 同上 |
+| `WebView2Loader.dll` | 运行期加载器，定位系统 Runtime 并创建环境；需放在 exe 同目录 | 同上 |
+| `WebView2LoaderStatic.lib` | 可选，静态链接进 exe，免分发 loader DLL | 同上 |
+
+SDK 二进制不提交到仓库。Windows 不会在系统目录提供可直接链接的 loader，因此需要下载 SDK。
+
+## 获取 SDK
+
+方式一：运行随附脚本（从 NuGet 官方源下载最新稳定版，可用 `WEBVIEW2_VERSION` 固定版本）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-webview2-sdk.ps1
+```
+
+方式二：手动下载
+<https://www.nuget.org/packages/Microsoft.Web.WebView2>，将 `.nupkg` 改名为 `.zip` 解压，取
+`build\native\include\WebView2.h` 与 `build\native\x64\` 下的库文件放入 `sdk\windows\`。
+
+`sdk\windows\` 已被 `.gitignore` 忽略。
+
+## 构建
+
+需要 VS 2022 Build Tools（MSVC x64）、CMake 版本的 PHP 8.4 SDK（含 `php8ts.lib` 与
+`php8embed.lib`）、以及本地新版 `phpx`（`phpx.lib` 与 `phpx.dll` 需匹配）。
+
+```bat
+call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+cd /d <项目目录>
+php <compiler>\bin\tpc.php project.windows.yml --job 1 --php-version 8.4 --no-console
+```
+
+产物为 `typephp_flyenv.exe`，重命名为 `typephp-flyenv.exe` 后与以下 DLL 放在同一目录：
+
+- `WebView2Loader.dll`（来自 `sdk\windows\`）
+- `phpx.dll`（与链接所用 `phpx.lib` 同一次构建）
+- `libmpdec++-4.0.1.dll`
+- `php8ts.dll`（与 `--php-version` 匹配）
+
+Windows 按「exe 目录 → PATH」顺序加载 DLL。若 PATH 中存在旧版 `phpx.dll`，启动会立即报
+`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND` 并闪退，因此必须把匹配版本放在 exe 同目录。
+
+若改用静态加载器：将 `project.windows.yml` 的 `ld-flags` 指向
+`sdk/windows/WebView2LoaderStatic.lib`，则无需部署 `WebView2Loader.dll`。
+
+## 自检
+
+SSH / Session 0 无法创建交互式 WebView2 控制器，可用 headless IPC 自检：
+
+```powershell
+$env:TYPEPHP_IPC_SELFTEST = '1'
+.\typephp-flyenv.exe
+```
+
+GUI 请在 Windows 桌面直接双击 `typephp-flyenv.exe` 运行。

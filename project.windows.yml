@@ -9,12 +9,15 @@ sources:
 
 # Other platforms' WebView backends are built with project.yml or project.macos.yml.
 ignore:
+  - cpp/linux
   - cpp/macos
 
 embedded-files:
   - ui
 
-# WebView2 SDK headers and x64 import library are bundled in sdk/windows.
+# Fetch the WebView2 SDK headers/loader into sdk/windows before building:
+#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-webview2-sdk.ps1
+# See docs/WINDOWS_BUILD.md for manual download and runtime DLL deployment.
 cxx-flags:
   - /I"sdk/windows"
 
@@ -27,7 +30,7 @@ ld-flags:
 # Runtime DLLs must sit next to typephp-flyenv.exe (Windows searches the exe
 # directory before PATH; an incompatible phpx.dll on PATH causes 0xC0000139
 # STATUS_ENTRYPOINT_NOT_FOUND and an immediate exit on launch):
-#   sdk/windows/WebView2Loader.dll           (NuGet Microsoft.Web.WebView2 1.0.4443.33, x64)
+#   sdk/windows/WebView2Loader.dll           (from scripts/fetch-webview2-sdk.ps1, x64)
 #   <phpx>/build-msvc/phpx.dll               (same build as the phpx.lib linked against)
 #   <phpx>/build-msvc/libmpdec++-4.0.1.dll
 #   <php-sdk>/php8ts.dll                     (matching --php-version, T-Safe)
