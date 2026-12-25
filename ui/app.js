@@ -204,6 +204,7 @@
     'db.sql_database': ['数据库', 'Database'],
     'db.sql_save_cred': ['保存账号密码', 'Save Credentials'],
     'db.sql_connect_btn': ['连接', 'Connect'],
+    'db.sql_disconnect': ['关闭连接', 'Disconnect'],
     'db.sql_connected': ['已连接 MySQL {v}', 'Connected to MySQL {v}'],
     'db.sql_select_db': ['选择数据库', 'Select database'],
     'db.sql_select_table': ['选择数据表', 'Select table'],
@@ -1392,16 +1393,20 @@
       : '';
     var actions = engine === 'mysql'
       ? btn('save', t('db.sql_save_cred'), ' data-db-sql-save="1"') + ' ' +
-        btn('play', t('db.sql_connect_btn'), ' data-db-sql-connect="1"')
+        (dbMysqlSession.connected
+          ? btn('stop', t('db.sql_disconnect'), ' data-db-sql-disconnect="1"')
+          : btn('play', t('db.sql_connect_btn'), ' data-db-sql-connect="1"'))
       : btn('module-icon', t('db.sql_tables'), ' data-db-sql-tables="1"');
     return '<div class="summary">' + icon('mysql', 'table-icon') + t('db.sql_connect') + '</div>' +
       '<div class="summary">' +
       '<input class="ini-search" data-db-sql-field="host" placeholder="127.0.0.1" value="' + esc(conn.host) + '"> ' +
       '<input class="ini-search" data-db-sql-field="port" placeholder="' + esc(engine === 'mysql' ? '3306' : '5432') + '" value="' + esc(conn.port) + '"> ' +
       '<input class="ini-search" data-db-sql-field="user" placeholder="' + t('db.sql_user') + '" value="' + esc(conn.user) + '"> ' +
-      '<input class="ini-search" type="password" data-db-sql-field="password" placeholder="' + t('db.sql_password') + '" value="' + esc(conn.password) + '"> ' +
-      '<input class="ini-search" data-db-sql-field="database" placeholder="' + t('db.sql_database') + '" value="' + esc(conn.database) + '"> ' +
-      actions + '</div>' +
+      '<input class="ini-search" type="password" data-db-sql-field="password" placeholder="' + t('db.sql_password') + '" value="' + esc(conn.password) + '">' +
+      (engine === 'mysql' ? '' :
+        ' <input class="ini-search" data-db-sql-field="database" placeholder="' + t('db.sql_database') +
+        '" value="' + esc(conn.database) + '">') +
+      ' ' + actions + '</div>' +
       (engine === 'mysql' ? renderMysqlSession() : '') +
       (tableBtns ? '<div class="log-toolbar">' + tableBtns + '</div>' : '') +
       '<div class="summary"><textarea class="ini-search" rows="2" data-db-sql-text="1" placeholder="' +
@@ -1971,6 +1976,14 @@
         showActionError(err.message);
         dbSqlSave.disabled = false;
       });
+      return;
+    }
+    if (e.target.closest('button[data-db-sql-disconnect]')) {
+      dbMysqlSession = {
+        connected: false, version: '', databases: [], database: '',
+        tables: [], table: '', columns: [], rows: [], row_count: 0, error: ''
+      };
+      rerenderDatabases();
       return;
     }
     var dbSqlConnect = e.target.closest('button[data-db-sql-connect]');
