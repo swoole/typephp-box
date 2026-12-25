@@ -32,6 +32,12 @@
     'project.dev': ['dev', 'dev'],
     'project.no_deps': ['未发现声明的项目级依赖', 'No declared project dependencies found'],
     'project.choose_title': ['选择项目目录', 'Select Project Folder'],
+    'project.back': ['返回列表', 'Back to List'],
+    'project.open_vscode': ['VSCode 打开', 'Open in VSCode'],
+    'project.open_terminal': ['进入终端', 'Open Terminal'],
+    'project.open_explorer': ['文件浏览器', 'File Browser'],
+    'project.tool_started': ['已启动', 'Launched'],
+    'project.share': ['占比', 'Share'],
     'nav.php_list': ['PHP 版本', 'PHP Versions'],
     'nav.runtimes': ['语言运行时', 'Runtimes'],
     'nav.fpm_status': ['PHP-FPM', 'PHP-FPM'],
@@ -305,7 +311,7 @@
   var projectsData = null;
   var projectFormOpen = false;
   var projectForm = {name: '', path: '', nameTouched: false};
-  var projectSelectedPath = '';
+  var projectDetailPath = '';
   var projectRemoveConfirm = '';
   var dbData = null;
   var dbRedisInfo = null;
@@ -1478,8 +1484,17 @@
       btn('close', t('project.cancel'), ' data-project-add-cancel="1"') + '</div>';
   }
 
-  function renderProjectDetail(it) {
-    if (!it) return '';
+  function renderProjectBadges(it) {
+    return (it.badges || []).map(function (b) {
+      var title = esc(b.name) + (b.share ? ' ' + b.share + '%' : '');
+      return '<span class="lang-logo" title="' + title + '">' +
+        icon(b.icon || 'code', 'lang-logo-img') +
+        '<span>' + esc(b.name) + '</span></span>';
+    }).join('');
+  }
+
+  function renderProjectDetailPage(it) {
+    if (!it) return emptyState(t('project.empty'), 'code');
     var languages = (it.languages || []).map(function (l) {
       return '<tr><td>' + esc(l.name) + '</td><td class="num">' + esc(l.files) +
         '</td><td>' + esc(l.share || 0) + '%</td></tr>';
@@ -1514,11 +1529,25 @@
           t('common.version') + '</th><th>' + t('common.state') + '</th></tr></thead><tbody>' +
           rows + '</tbody></table>' : '<div class="summary">' + t('project.no_deps') + '</div>') + more;
     }).join('');
-    return '<div class="summary"><strong>' + esc(it.name) + '</strong> · <span class="path">' +
-      esc(it.path) + '</span> · ' + t('project.stats', {n: (it.stats || {}).files_scanned || 0}) + '</div>' +
+    var safePath = esc(it.path);
+    var isConfirm = projectRemoveConfirm === it.path;
+    var toolbar = btn('goback', t('project.back'), ' data-project-back="1"') + ' ' +
+      btn('code', t('project.open_vscode'),
+        ' data-project-open="vscode" data-project-path="' + safePath + '"') + ' ' +
+      btn('terminal', t('project.open_terminal'),
+        ' data-project-open="terminal" data-project-path="' + safePath + '"') + ' ' +
+      btn('fileinfo', t('project.open_explorer'),
+        ' data-project-open="explorer" data-project-path="' + safePath + '"') + ' ' +
+      btn('icon_refresh', t('project.refresh'), ' data-project-refresh="' + safePath + '"') + ' ' +
+      btn('trash', isConfirm ? t('project.remove_confirm', {n: it.name}) : t('project.remove'),
+        ' data-project-remove="' + safePath + '"' + (isConfirm ? ' class="danger"' : ''));
+    return '<div class="summary">' + toolbar + '</div>' +
+      '<div class="summary detail-header">' + (renderProjectBadges(it) || icon('code', 'table-icon')) +
+      '<strong>' + esc(it.name) + '</strong> · <span class="path">' + safePath + '</span> · ' +
+      t('project.stats', {n: (it.stats || {}).files_scanned || 0}) + '</div>' +
       (languages ? '<table><thead><tr><th>' + t('project.languages') +
-        '</th><th>' + t('project.files') + '</th><th>Share</th></tr></thead><tbody>' +
-        languages + '</tbody></table>' : '') +
+        '</th><th>' + t('project.files') + '</th><th>' + t('project.share') +
+        '</th></tr></thead><tbody>' + languages + '</tbody></table>' : '') +
       (env ? '<div class="summary">' + t('project.env') + ': ' + env + '</div>' : '') +
       (blocks || '<div class="summary">' + t('project.no_deps') + '</div>');
   }
@@ -1527,20 +1556,15 @@
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
     projectsData = data;
     var list = data.projects || [];
-    var selected = null;
     var rows = list.map(function (it) {
-      if (it.path === projectSelectedPath) selected = it;
-      var langBadges = (it.languages || []).slice(0, 4).map(function (l) {
-        return '<span class="badge ' + (l.share >= 30 ? 'on' : 'info') + '">' +
-          esc(l.name) + ' ' + esc(l.share || 0) + '%</span>';
-      }).join('');
       var depCount = 0;
       (it.dependencies || []).forEach(function (d) { depCount += (d.items || []).length; });
       var isConfirm = projectRemoveConfirm === it.path;
-      return '<tr' + (it.path === projectSelectedPath ? ' class="clickable-row"' : '') + '>' +
-        '<td><strong>' + icon('code', 'table-icon') + esc(it.name) + '</strong></td>' +
+      return '<tr>' +
+        '<td><button class="link-btn" data-project-select="' + esc(it.path) + '">' +
+          esc(it.name) + '</button></td>' +
+        '<td>' + (renderProjectBadges(it) || '-') + '</td>' +
         '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
-        '<td>' + (langBadges || '-') + '</td>' +
         '<td>' + (it.manifests || []).map(function (m) {
           return '<span class="badge info">' + esc(m) + '</span>';
         }).join('') + (depCount ? ' <span class="badge">' + t('project.dep_count', {n: depCount}) + '</span>' : '') + '</td>' +
@@ -1555,11 +1579,10 @@
       ' ' + btn('add', t('project.add'), ' data-project-add-open="1"') +
       ' ' + btn('icon_refresh', t('project.refresh'), ' data-project-refresh-all="1"') + '</div>' +
       renderProjectForm() +
-      (rows ? '<table><thead><tr><th>' + t('common.name') + '</th><th>' + t('common.path') +
-        '</th><th>' + t('project.languages') + '</th><th>' + t('project.deps') +
+      (rows ? '<table><thead><tr><th>' + t('common.name') + '</th><th>' + t('project.languages') +
+        '</th><th>' + t('common.path') + '</th><th>' + t('project.deps') +
         '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' + rows + '</tbody></table>'
-        : emptyState(t('project.empty'), 'code')) +
-      renderProjectDetail(selected);
+        : emptyState(t('project.empty'), 'code'));
   }
 
   function renderSettings(data) {
@@ -1963,7 +1986,19 @@
   }
 
   function rerenderProjects() {
-    if (projectsData) panel.innerHTML = renderProjects(projectsData);
+    if (!projectsData) return;
+    if (projectDetailPath) {
+      var found = null;
+      (projectsData.projects || []).forEach(function (it) {
+        if (it.path === projectDetailPath) found = it;
+      });
+      if (found) {
+        panel.innerHTML = renderProjectDetailPage(found);
+        return;
+      }
+      projectDetailPath = '';
+    }
+    panel.innerHTML = renderProjects(projectsData);
   }
 
   panel.addEventListener('click', function (e) {
@@ -1975,6 +2010,7 @@
     if (e.target.closest('button[data-project-add-open]')) {
       projectFormOpen = true;
       projectForm = {name: '', path: '', nameTouched: false};
+      projectDetailPath = '';
       projectRemoveConfirm = '';
       rerenderProjects();
       return;
@@ -2016,7 +2052,7 @@
           return;
         }
         projectFormOpen = false;
-        projectSelectedPath = res.project ? res.project.path : projectForm.path;
+        projectDetailPath = '';
         load('projects');
       }, function (err) {
         submitBtn.disabled = false;
@@ -2026,9 +2062,32 @@
     }
     var projectSelect = e.target.closest('button[data-project-select]');
     if (projectSelect) {
-      projectSelectedPath = projectSelect.getAttribute('data-project-select');
+      projectDetailPath = projectSelect.getAttribute('data-project-select');
       projectRemoveConfirm = '';
       rerenderProjects();
+      return;
+    }
+    if (e.target.closest('button[data-project-back]')) {
+      projectDetailPath = '';
+      projectRemoveConfirm = '';
+      rerenderProjects();
+      return;
+    }
+    var projectOpen = e.target.closest('button[data-project-open]');
+    if (projectOpen) {
+      var openTarget = projectOpen.getAttribute('data-project-open');
+      projectOpen.disabled = true;
+      invoke('project_open', {
+        path: projectOpen.getAttribute('data-project-path'),
+        target: openTarget
+      }).then(function (res) {
+        projectOpen.disabled = false;
+        if (!res.ok) showActionError(res.error || t('common.error'));
+        else showToast(t('project.tool_started'));
+      }, function (err) {
+        projectOpen.disabled = false;
+        showActionError(err.message);
+      });
       return;
     }
     var projectRefresh = e.target.closest('button[data-project-refresh]');
@@ -2057,7 +2116,7 @@
       invoke('project_remove', {path: remPath}).then(function (res) {
         if (!res.ok) showActionError(res.error || t('common.error'));
         else {
-          if (projectSelectedPath === remPath) projectSelectedPath = '';
+          if (projectDetailPath === remPath) projectDetailPath = '';
           load('projects');
         }
       }, function (err) { showActionError(err.message); });

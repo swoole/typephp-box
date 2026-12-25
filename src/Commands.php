@@ -358,8 +358,14 @@ function typephp_ipc_selftest(): string
         '{"id":49,"cmd":"project_add","payload":{"path":"/nonexistent/typephp-flyenv-proj","name":"bad"}}',
         '{"id":50,"cmd":"project_remove","payload":{"path":"/nonexistent/typephp-flyenv-proj"}}',
         '{"id":51,"cmd":"projects","payload":{}}',
+        '{"id":52,"cmd":"project_open","payload":{"path":"/nonexistent/typephp-flyenv-proj","target":"vscode"}}',
+        '{"id":53,"cmd":"project_open","payload":{"path":"/nonexistent/typephp-flyenv-proj","target":"evil"}}',
     ];
-    $expectedRejections = [43 => 'invalid window size'];
+    $expectedRejections = [
+        43 => 'invalid window size',
+        52 => 'project not registered',
+        53 => 'unknown open target',
+    ];
     $ok = 0;
     $failed = 0;
     $errors = [];

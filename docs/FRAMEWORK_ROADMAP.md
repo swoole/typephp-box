@@ -123,11 +123,11 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - 系统设置页：`system_settings` 读取、`settings_set` 更新 `~/.typephp/flyenv-settings.json` 中的 `tray_enabled`（默认启用）；禁用托盘时立即隐藏托盘图标、不再自动创建，点击窗口关闭按钮允许真正退出而不是隐藏到无托盘入口。
 - 后台作业回收：worker 写入 `.pid`，`typephp_async_cleanup_all()` 在窗口退出时按 `owner` 终止本进程启动的活跃 worker，超时/陈旧作业也会调用 `typephp_async_job_kill()` 后清理文件。
 - 前端点击委托：`panel` 的单一 `click` 监听内不得用 `var payload` 遮蔽外层 `payload()` 助手（`var` 提升会使扩展详情、扩展启停、FPM 控制、php.ini 保存等整条派发链抛出 `TypeError: payload is not a function`）；数据库 SQL 分支局部变量改名为 `sqlPayload`。
-- 项目管理（开发助手第一期）：`webview_dialog_select_dir()` 提供三端原生单选目录对话框（Linux GTK `SELECT_FOLDER`、macOS `NSOpenPanel` 仅目录、Windows `IFileDialog` + `FOS_PICKFOLDERS`），前端表单同时输入项目名称与目录；`src/Projects.php` 的有界扫描自动统计编程语言占比，并解析 `composer.json`、`package.json`、`go.mod`、`Cargo.toml`、`requirements.txt` / `pyproject.toml`、`pom.xml` / `build.gradle`、`Gemfile` 的依赖、版本约束、脚本与环境文件，结果持久化到 `~/.typephp/flyenv-projects.json`（0600）。`project_add/list/remove/refresh` 支持增删改与重新分析；构建与部署尚未实现，作为后续批次。
+- 项目管理（开发助手第一期）：`webview_dialog_select_dir()` 提供三端原生单选目录对话框（Linux GTK `SELECT_FOLDER`、macOS `NSOpenPanel` 仅目录、Windows `IFileDialog` + `FOS_PICKFOLDERS`），前端表单同时输入项目名称与目录；`src/Projects.php` 的有界扫描自动统计编程语言占比，并解析 `composer.json`、`package.json`、`go.mod`、`Cargo.toml`、`requirements.txt` / `pyproject.toml`、`pom.xml` / `build.gradle`、`Gemfile` 的依赖、版本约束、脚本与环境文件，结果持久化到 `~/.typephp/flyenv-projects.json`（0600）。`project_add/list/remove/refresh` 支持增删改与重新分析。项目管理为两级页面：列表页仅展示项目与主编程语言彩色 LOGO，点击项目进入详情页展示完整语言分布、依赖与环境文件；主语言过滤 HTML / CSS / JavaScript / TypeScript / SQL / Shell / PowerShell 等辅助语言且仅取占比 ≥ 20% 的前两项，`package.json` 标记为 Node.js（普通前端 `.js` 不标记），检测到 `.vue` 文件或 Vue 系列依赖时附加 `ui/assets/vue.svg` 彩色 Vue 图标。详情页提供 `project_open` 三项打开工具（`target` 为 `vscode` / `terminal` / `explorer`），仅允许已登记项目路径，经 `typephp_async_spawn()` detached 启动以避免阻塞 WebView 主线程；Linux 探测 `code`/`codium` 与常见终端模拟器及 `xdg-open`，macOS 使用 `open -a`，Windows 使用 `Start-Process`（优先 Windows Terminal）。构建与部署尚未实现，作为后续批次。
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=49 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=51 failed=0 asset=ok`（含非法窗口尺寸与未登记项目打开工具的预期拒绝断言）。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
@@ -154,7 +154,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 - [ ] 重复双击启动应用时只保留一个窗口与一个托盘图标，第二个进程唤醒已有窗口（包括已隐藏到托盘的状态）并退出，输出 `SINGLE_INSTANCE=existing`
 - [ ] 系统设置页可关闭/启用系统托盘，切换立即生效并重启后保持：禁用时无托盘图标、点击窗口关闭按钮直接退出；重新启用后托盘图标与菜单恢复正常
 - [ ] 原生 `open` / `select_dir` / `save` / `message` / `confirm` 对话框结果正确返回，取消时前端 Promise 正常 resolve/reject，无界面卡死
-- [ ] 项目管理页可输入项目名称并通过系统原生目录选择器单选目录，添加后自动识别编程语言与各语言清单（composer.json / package.json / go.mod / Cargo.toml / requirements.txt 等）的依赖、版本约束、脚本与环境文件，详情页可查看；重新分析、移除与重启后持久化正常
+- [ ] 项目管理列表页只展示项目列表与主编程语言彩色 LOGO（排除 HTML/CSS/JS/SQL/Shell 等辅助语言、仅展示高占比主语言，Node.js 与 Vue 单独标记）；输入项目名称并通过系统原生目录选择器单选目录后可添加项目；点击项目进入详情页，查看语言分布、各清单（composer.json / package.json / go.mod / Cargo.toml / requirements.txt 等）的依赖、版本约束、脚本与环境文件；详情页可调用 VSCode 打开、进入终端、文件浏览器三项工具，重新分析、返回列表、移除与重启后持久化正常
 - [ ] 托盘图标可见，左键恢复并聚焦窗口，右键菜单「显示窗口 / 退出」以本地语言正常显示（不出现 `\uXXXX` 字面转义）并触发 `tray_event`；切换语言后菜单文案同步刷新
 - [ ] 剪贴板写入后从系统剪贴板读回一致（含中文 UTF-8）
 - [ ] 系统通知在通知中心或气球提示中可见（含中文标题与正文）

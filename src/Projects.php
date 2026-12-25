@@ -19,6 +19,10 @@ function typephp_projects_load(): array
 function typephp_projects_save(array $projects): bool
 {
     $file = typephp_projects_path();
+    $dir = dirname($file);
+    if (!is_dir($dir)) {
+        mkdir($dir, 0755, true);
+    }
     $json = (string)json_encode(array_values($projects), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (file_put_contents($file, $json, LOCK_EX) === false) {
         return false;
@@ -42,6 +46,105 @@ function typephp_project_valid_dir(string $dir): bool
         }
     }
     return true;
+}
+
+/** Auxiliary languages that do not identify a project's primary stack. */
+function typephp_project_auxiliary_language(string $name): bool
+{
+    return in_array($name, [
+        'HTML', 'CSS', 'JavaScript', 'TypeScript', 'SQL', 'Shell', 'PowerShell',
+        'Vue', 'Svelte', 'Batch',
+    ], true);
+}
+
+/** Colored SVG icon name for a language / framework shown in project LOGOs. */
+function typephp_project_language_icon(string $name): string
+{
+    $map = [
+        'PHP' => 'php', 'Node.js' => 'nodejs', 'Go' => 'Golang', 'Rust' => 'rust',
+        'Python' => 'python', 'Java' => 'java', 'Kotlin' => 'java', 'Scala' => 'java',
+        'Groovy' => 'java', 'Ruby' => 'Ruby', 'Perl' => 'perl', 'Zig' => 'zig',
+        'Dart' => 'flutter', 'Flutter' => 'flutter', 'Deno' => 'deno', 'Bun' => 'bun',
+        'Elixir' => 'erlang-logo', 'Erlang' => 'erlang-logo',
+        'C#' => 'dotnet', 'F#' => 'dotnet', '.NET' => 'dotnet',
+        'Vue' => 'vue',
+    ];
+    return isset($map[$name]) ? $map[$name] : '';
+}
+
+function typephp_project_detect_vue(array $languages, array $dependencies): bool
+{
+    foreach ($languages as $lang) {
+        if (is_array($lang) && isset($lang['name']) && $lang['name'] === 'Vue'
+            && isset($lang['files']) && (int)$lang['files'] > 0) {
+            return true;
+        }
+    }
+    foreach ($dependencies as $block) {
+        if (!is_array($block) || !isset($block['items']) || !is_array($block['items'])) {
+            continue;
+        }
+        foreach ($block['items'] as $dep) {
+            if (!is_array($dep) || !isset($dep['name'])) {
+                continue;
+            }
+            $name = strtolower((string)$dep['name']);
+            if ($name === 'vue' || $name === 'nuxt' || $name === 'nuxt3'
+                || $name === 'vue-loader' || $name === 'vitepress' || $name === 'vuepress'
+                || strpos($name, '@vue/') === 0 || strpos($name, 'vue-') === 0
+                || strpos($name, '/plugin-vue') !== false) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/** Build compact colored LOGO badges from the analysis result.
+ *  Only high-share non-auxiliary languages qualify as primary languages;
+ *  Node.js (package.json) and Vue are added as ecosystem / framework markers. */
+function typephp_project_build_badges(array $languages, array $manifests, array $dependencies): array
+{
+    $badges = [];
+    $used = [];
+    foreach ($languages as $lang) {
+        if (!is_array($lang) || !isset($lang['name']) || !isset($lang['share'])) {
+            continue;
+        }
+        $name = (string)$lang['name'];
+        $share = (int)$lang['share'];
+        if ($share < 20 || typephp_project_auxiliary_language($name)) {
+            continue;
+        }
+        $icon = typephp_project_language_icon($name);
+        if ($icon === '' || isset($used[$name])) {
+            continue;
+        }
+        $used[$name] = true;
+        $badges[] = ['name' => $name, 'icon' => $icon, 'share' => $share];
+        if (count($badges) >= 2) {
+            break;
+        }
+    }
+    $hasNode = in_array('package.json', $manifests, true);
+    if (!$hasNode) {
+        foreach ($dependencies as $block) {
+            if (is_array($block) && isset($block['ecosystem']) && $block['ecosystem'] === 'node') {
+                $hasNode = true;
+                break;
+            }
+        }
+    }
+    if ($hasNode && !isset($used['Node.js']) && count($badges) < 3) {
+        $used['Node.js'] = true;
+        $badges[] = ['name' => 'Node.js', 'icon' => 'nodejs', 'share' => 0];
+    }
+    if (typephp_project_detect_vue($languages, $dependencies) && !isset($used['Vue'])
+        && count($badges) < 3) {
+        $used['Vue'] = true;
+        $badges[] = ['name' => 'Vue', 'icon' => 'vue', 'share' => 0];
+    }
+    return $badges;
 }
 
 /** Summarized language names for recognized source extensions. */
@@ -567,7 +670,7 @@ function typephp_project_analyze(string $dir): array
         }
     }
     $manifests = [
-        'composer.json' => 'PHP', 'package.json' => 'JavaScript / TypeScript',
+        'composer.json' => 'PHP', 'package.json' => 'Node.js',
         'go.mod' => 'Go', 'Cargo.toml' => 'Rust',
         'pom.xml' => 'Java', 'build.gradle' => 'Java',
         'pyproject.toml' => 'Python', 'requirements.txt' => 'Python',
@@ -618,11 +721,16 @@ function typephp_project_analyze(string $dir): array
             $detected[] = $file;
         }
     }
+    $badges = typephp_project_build_badges($languages, $detected, $dependencies);
     return [
         'ok' => true,
         'path' => $dir,
         'name' => basename($dir),
         'languages' => $languages,
+        'primary_language' => count($badges) > 0 ? $badges[0]['name'] : '',
+        'badges' => $badges,
+        'vue' => typephp_project_detect_vue($languages, $dependencies),
+        'nodejs' => in_array('package.json', $detected, true),
         'manifests' => $detected,
         'dependencies' => $dependencies,
         'environment' => typephp_project_environment_files($dir),
@@ -649,6 +757,18 @@ function typephp_cmd_projects(array $payload, string $action): array
     $path = isset($payload['path']) ? trim((string)$payload['path']) : '';
     $projects = typephp_projects_load();
     if ($action === 'project_list') {
+        for ($i = 0; $i < count($projects); $i++) {
+            if (!isset($projects[$i]['badges']) || !is_array($projects[$i]['badges'])) {
+                $projects[$i]['badges'] = typephp_project_build_badges(
+                    isset($projects[$i]['languages']) && is_array($projects[$i]['languages'])
+                        ? $projects[$i]['languages'] : [],
+                    isset($projects[$i]['manifests']) && is_array($projects[$i]['manifests'])
+                        ? $projects[$i]['manifests'] : [],
+                    isset($projects[$i]['dependencies']) && is_array($projects[$i]['dependencies'])
+                        ? $projects[$i]['dependencies'] : []
+                );
+            }
+        }
         if (isset($payload['refresh']) && $payload['refresh'] === true) {
             for ($i = 0; $i < count($projects); $i++) {
                 $oldPath = isset($projects[$i]['path']) ? (string)$projects[$i]['path'] : '';
@@ -729,4 +849,90 @@ function typephp_cmd_projects(array $payload, string $action): array
         return ['ok' => true, 'project' => $analysis, 'projects' => $projects];
     }
     return ['ok' => false, 'error' => 'unknown project action'];
+}
+
+function typephp_project_open_command(string $target, string $dir): string
+{
+    if (typephp_is_windows()) {
+        $q = typephp_ps_quote($dir);
+        if ($target === 'vscode') {
+            return 'Start-Process -FilePath "code" -ArgumentList @(' . $q . ')';
+        }
+        if ($target === 'explorer') {
+            return 'Start-Process -FilePath "explorer.exe" -ArgumentList @(' . $q . ')';
+        }
+        $wt = typephp_cmd_available('wt');
+        if ($wt !== '') {
+            return 'Start-Process -FilePath ' . typephp_ps_quote($wt)
+                . ' -ArgumentList @("-d", ' . $q . ')';
+        }
+        return 'Start-Process -FilePath "cmd.exe" -ArgumentList @("/k", ("cd /d " + ' . $q . '))';
+    }
+    $quoted = escapeshellarg($dir);
+    if (typephp_is_macos()) {
+        if ($target === 'vscode') {
+            return 'open -a "Visual Studio Code" ' . $quoted;
+        }
+        if ($target === 'terminal') {
+            return 'open -a Terminal ' . $quoted;
+        }
+        return 'open ' . $quoted;
+    }
+    if ($target === 'vscode') {
+        $bin = typephp_cmd_available('code');
+        if ($bin === '') {
+            $bin = typephp_cmd_available('codium');
+        }
+        return $bin === '' ? '' : escapeshellarg($bin) . ' --new-window ' . $quoted;
+    }
+    if ($target === 'explorer') {
+        $bin = typephp_cmd_available('xdg-open');
+        return $bin === '' ? '' : escapeshellarg($bin) . ' ' . $quoted;
+    }
+    $terminals = [
+        'x-terminal-emulator' => '--working-directory=',
+        'gnome-terminal' => '--working-directory=',
+        'xfce4-terminal' => '--working-directory=',
+        'konsole' => '--workdir ',
+        'tilix' => '-w ',
+        'kitty' => '--working-directory ',
+        'alacritty' => '--working-directory ',
+    ];
+    foreach ($terminals as $name => $flag) {
+        $bin = typephp_cmd_available($name);
+        if ($bin !== '') {
+            return escapeshellarg($bin) . ' ' . $flag . escapeshellarg($dir);
+        }
+    }
+    return '';
+}
+
+/** Launch VS Code, a terminal or the file browser for a registered project.
+ *  Detached spawn keeps the WebView UI responsive. */
+function typephp_project_open_tool(array $payload): array
+{
+    $target = isset($payload['target']) ? trim((string)$payload['target']) : '';
+    if (!in_array($target, ['vscode', 'terminal', 'explorer'], true)) {
+        return ['ok' => false, 'error' => 'unknown open target'];
+    }
+    $path = isset($payload['path']) ? trim((string)$payload['path']) : '';
+    if (!typephp_project_valid_dir($path)) {
+        return ['ok' => false, 'error' => 'invalid project directory'];
+    }
+    $registered = false;
+    foreach (typephp_projects_load() as $item) {
+        if (is_array($item) && isset($item['path']) && $item['path'] === $path) {
+            $registered = true;
+            break;
+        }
+    }
+    if (!$registered) {
+        return ['ok' => false, 'error' => 'project not registered'];
+    }
+    $cmd = typephp_project_open_command($target, $path);
+    if ($cmd === '') {
+        return ['ok' => false, 'error' => 'launcher not found for ' . $target];
+    }
+    typephp_async_spawn($cmd);
+    return ['ok' => true, 'target' => $target, 'path' => $path, 'launched' => true];
 }

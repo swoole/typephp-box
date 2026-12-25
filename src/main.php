@@ -54,6 +54,7 @@ function main(): void
         'Golang', 'rust', 'python', 'Ruby', 'perl', 'zig', 'flutter', 'deno',
         'bun', 'dotnet', 'erlang-logo', 'mariaDB', 'postgresql', 'redis',
         'Mongodb', 'clickhouse', 'minio', 'apache', 'caddy', 'frankenphp', 'more',
+        'vue',
     ];
     $iconMap = [];
     foreach ($icons as $icon) {
