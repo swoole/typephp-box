@@ -214,7 +214,7 @@ function typephp_is_absolute_path(string $path): bool
     if ($path[0] === '/' || $path[0] === '\\') {
         return true;
     }
-    return preg_match('/^[A-Za-z]:[\\\\/]/D', $path) === 1;
+    return preg_match('#^[A-Za-z]:[\\\\/]#D', $path) === 1;
 }
 
 /** Locate an executable across platforms; returns empty string when missing. */
