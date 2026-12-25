@@ -434,6 +434,7 @@ function typephp_ipc_selftest(): string
         '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
         '{"id":43,"cmd":"window_state_save","payload":{"width":10,"height":10}}',
     ];
+    $expectedRejections = [43 => 'invalid window size'];
     $ok = 0;
     $failed = 0;
     $errors = [];
@@ -441,7 +442,18 @@ function typephp_ipc_selftest(): string
     foreach ($requests as $raw) {
         $res = typephp_dispatch($raw);
         $data = json_decode($res, true);
-        if (is_array($data) && isset($data['ok']) && $data['ok'] === true) {
+        $expectedError = null;
+        foreach ($expectedRejections as $requestId => $message) {
+            if (strpos($raw, '"id":' . $requestId . ',') !== false) {
+                $expectedError = $message;
+                break;
+            }
+        }
+        if ($expectedError !== null && is_array($data)
+            && isset($data['ok']) && $data['ok'] === false
+            && isset($data['error']) && $data['error'] === $expectedError) {
+            $ok++;
+        } elseif (is_array($data) && isset($data['ok']) && $data['ok'] === true) {
             $ok++;
             if (strpos($raw, 'async_job_start') !== false && is_array($data['result'])
                 && isset($data['result']['job_id'])) {

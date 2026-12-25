@@ -113,7 +113,7 @@ IPC 模型（`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`）：前端 `window.
 
 ## 7. 验收标准
 
-- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=44 failed=0 asset=ok`。
+- Linux / macOS / Windows 三端串行构建通过，headless IPC 自检 `ok=43 failed=0 asset=ok`（含非法窗口尺寸的预期拒绝断言）。
 - `webview_emit` 能从后台线程推送事件并在前端 `window.typephp.on()` 收到。
 - `webview_on_event` 的 `close_requested` 返回 0 时能阻止关闭，返回 1 时正常退出。
 - 原生对话框三端均能返回路径或取消结果，前端 Promise 正常 resolve/reject。
