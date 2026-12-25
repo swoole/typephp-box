@@ -68,7 +68,7 @@ Start-Process -FilePath .\typephp-flyenv.exe -RedirectStandardOutput .\selftest.
 Select-String -Path .\selftest.out -Pattern 'IPC_SELFTEST='
 ```
 
-预期输出 `IPC_SELFTEST=ok=48 failed=0 asset=ok ...`。自检结束后需关闭遗留的 GUI 进程。
+预期输出 `IPC_SELFTEST=ok=49 failed=0 asset=ok ...`。自检结束后需关闭遗留的 GUI 进程。
 
 GUI 请在 Windows 桌面直接双击 `typephp-flyenv.exe` 运行。
 

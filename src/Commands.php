@@ -16,6 +16,7 @@ function typephp_route(ModuleId $id, array $payload): array
         ModuleId::Systemd => typephp_cmd_systemd($payload),
         ModuleId::Apt => typephp_cmd_apt($payload),
         ModuleId::Databases => typephp_cmd_databases($payload),
+        ModuleId::Projects => typephp_cmd_projects($payload, 'project_list'),
     };
 }
 
@@ -356,6 +357,7 @@ function typephp_ipc_selftest(): string
         '{"id":48,"cmd":"project_list","payload":{}}',
         '{"id":49,"cmd":"project_add","payload":{"path":"/nonexistent/typephp-flyenv-proj","name":"bad"}}',
         '{"id":50,"cmd":"project_remove","payload":{"path":"/nonexistent/typephp-flyenv-proj"}}',
+        '{"id":51,"cmd":"projects","payload":{}}',
     ];
     $expectedRejections = [43 => 'invalid window size'];
     $ok = 0;
