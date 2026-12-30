@@ -108,6 +108,10 @@ class ReleaseTests(unittest.TestCase):
         for name in ('first.dylib', 'second.dylib'):
             (self.base / name).touch()
         def commands(*args):
+            if args[:2] == ('otool', '-l'):
+                if args[2].name == 'original':
+                    return 'cmd LC_VERSION_MIN_MACOSX\n cmdsize 16\n version 12.0'
+                return 'cmd LC_BUILD_VERSION\n minos ' + ('15.2.1' if args[2].name == 'second.dylib' else '14.0')
             if args[:2] == ('otool', '-L'):
                 name = args[2].name
                 if name == 'original':
@@ -120,6 +124,7 @@ class ReleaseTests(unittest.TestCase):
             app = package.mac_runtime(exe, self.base / 'original', self.info, [self.base], '-')
             plist = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
             self.assertEqual(plist['CFBundleShortVersionString'], self.info['version'])
+            self.assertEqual(plist['LSMinimumSystemVersion'], '15.2.1')
             self.assertTrue((app / 'Contents/Frameworks/second.dylib').is_file())
             tool.assert_called_with('codesign', '--verify', '--deep', '--strict', app)
 

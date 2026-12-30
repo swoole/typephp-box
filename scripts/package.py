@@ -164,14 +164,15 @@ def mac_runtime(binary, source, info, dirs, identity):
     app = contents.parent
     frameworks = contents / 'Frameworks'
     frameworks.mkdir()
-    (contents / 'Info.plist').write_bytes(plistlib.dumps({
+    minimum = (11, 0, 0)
+    manifest = {
         'CFBundleName': info['name'], 'CFBundleDisplayName': info['name'],
         'CFBundleIdentifier': info['id'], 'CFBundleExecutable': EXECUTABLE,
         'CFBundleShortVersionString': info['version'], 'CFBundleVersion': info['version'],
         'CFBundlePackageType': 'APPL', 'CFBundleInfoDictionaryVersion': '6.0',
-        'CFBundleDevelopmentRegion': 'zh_CN', 'LSMinimumSystemVersion': '11.0',
+        'CFBundleDevelopmentRegion': 'zh_CN',
         'NSPrincipalClass': 'NSApplication', 'NSHighResolutionCapable': True,
-    }))
+    }
     pending = [(source, binary, [])]
     copied = {}
     while pending:
@@ -180,7 +181,15 @@ def mac_runtime(binary, source, info, dirs, identity):
             return Path(path.replace('@loader_path', str(original.parent))
                         .replace('@executable_path', str(source.parent)))
 
-        rpaths = re.findall(r'cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset', command('otool', '-l', original))
+        commands = command('otool', '-l', original)
+        # Every bundled dylib must be loadable on the advertised minimum OS.
+        versions = re.findall(r'(?m)^\s*minos\s+([0-9]+(?:\.[0-9]+){0,2})\s*$', commands)
+        versions += re.findall(r'cmd LC_VERSION_MIN_MACOSX\s+cmdsize \d+\s+version ([0-9.]+)', commands)
+        require(versions, f'Missing macOS deployment target for {original}')
+        for version in versions:
+            parts = tuple(map(int, version.split('.')))
+            minimum = max(minimum, parts + (0,) * (3 - len(parts)))
+        rpaths = re.findall(r'cmd LC_RPATH\s+cmdsize \d+\s+path (.*?) \(offset', commands)
         search = [resolve(path) for path in rpaths] + inherited
         for path in rpaths:
             command('install_name_tool', '-delete_rpath', path, target)
@@ -204,6 +213,8 @@ def mac_runtime(binary, source, info, dirs, identity):
                 pending.append((lib, frameworks / name, search))
             prefix = '@executable_path/../Frameworks/' if target == binary else '@loader_path/'
             command('install_name_tool', '-change', dep, prefix + name, target)
+    manifest['LSMinimumSystemVersion'] = '.'.join(map(str, minimum if minimum[2] else minimum[:2]))
+    (contents / 'Info.plist').write_bytes(plistlib.dumps(manifest))
     flags = ['--options', 'runtime', '--timestamp'] if identity != '-' else []
     for item in [*sorted(frameworks.iterdir()), app]:
         command('codesign', '--force', '--sign', identity, *flags, item)
