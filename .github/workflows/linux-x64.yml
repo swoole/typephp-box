@@ -49,8 +49,18 @@ jobs:
           sudo apt-get install -y build-essential cmake pkg-config autoconf bison re2c libgmp-dev libmpfr-dev libgtk-3-dev libx11-dev libwebkit2gtk-4.1-dev patchelf dpkg-dev fakeroot desktop-file-utils xvfb xauth dbus-x11
           composer install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
           composer --working-dir=.build/compiler install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
+      - uses: actions/cache/restore@v4
+        id: runtime
+        with:
+          path: ${{ runner.temp }}/box-builder/.typephp
+          key: box-jammy-zts-${{ hashFiles('.github/workflows/linux-x64.yml', 'scripts/ci-linux.sh', 'project.linux.yml') }}
       - name: Build and verify private runtime
         run: bash scripts/ci-linux.sh
+      - uses: actions/cache/save@v4
+        if: success() && steps.runtime.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/box-builder/.typephp
+          key: ${{ steps.runtime.outputs.cache-primary-key }}
       - name: Install on a clean system without PHP
         run: |
           docker run --rm -v "$PWD/dist:/packages:ro" ubuntu:22.04 bash -euc '

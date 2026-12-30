@@ -17,6 +17,7 @@ python3 -B scripts/package.py --check
 export HOME="$RUNNER_TEMP/box-builder"
 src="$HOME/.typephp/src"
 php_src="$src/php-8.5.14"
+if [[ ! -f "$php_src/configure" ]]; then
 mkdir -p "$src"
 archive="$src/php-8.5.14.tar.gz"
 curl -fsSL --retry 3 https://www.php.net/distributions/php-8.5.14.tar.gz -o "$archive"
@@ -25,6 +26,7 @@ tar -xzf "$archive" -C "$src"
 mkdir "$php_src/ext/swoole"
 git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
 (cd "$php_src" && ./buildconf --force)
+fi
 export CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
 # The Ubuntu CLI loads tokenizer as a shared module. tpg invokes PHP
 # with -n. Use the configured build CLI only for the PHP compiler script.
@@ -38,7 +40,16 @@ exec php "$@"
 SH
     chmod +x "$PHP_BIN"
 fi
-python3 -B desktop.py build
+if ! python3 -B desktop.py build; then
+    for runtime in "$HOME"/.typephp/php-builder/php-*; do
+        test -x "$runtime/install/bin/php" || continue
+        cat "$runtime/build/.typephp-configure.json"
+        grep -E 'SW_THREAD|SW_SOCKETS|ZTS' "$runtime/build/main/php_config.h" || true
+        "$runtime/install/bin/php" -n -r 'echo json_encode(get_loaded_extensions());' || echo "Probe exit $?"
+        echo
+    done
+    exit 1
+fi
 git diff --exit-code -- types/desktop.d.ts
 binary=$PWD/.build/desktop/typephp-box/app/typephp-box
 readelf -d "$binary" | grep NEEDED
