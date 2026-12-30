@@ -26,6 +26,18 @@ mkdir "$php_src/ext/swoole"
 git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
 (cd "$php_src" && ./buildconf --force)
 export CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
+# The Ubuntu CLI loads tokenizer as a shared module. tpg invokes PHP
+# with -n. Use the configured build CLI only for the PHP compiler script.
+if ! php -n -r 'exit(defined("T_STRING") ? 0 : 1);'; then
+    php -r 'exit(defined("T_STRING") ? 0 : 1);'
+    export PHP_BIN="$RUNNER_TEMP/box-compiler-php"
+    cat > "$PHP_BIN" <<'SH'
+#!/bin/sh
+if [ "$1" = -n ]; then shift; fi
+exec php "$@"
+SH
+    chmod +x "$PHP_BIN"
+fi
 python3 -B desktop.py build
 git diff --exit-code -- types/desktop.d.ts
 binary=$PWD/.build/desktop/typephp-box/app/typephp-box
