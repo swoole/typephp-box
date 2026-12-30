@@ -8,6 +8,8 @@ php-version: '8.5'
 cxx-std: c++17
 # GUI subsystem: do not attach a console window on launch.
 no-console: true
+# Resolve the bundled php.ini and extensions even under non-ASCII install paths.
+manifest: typephp-box.manifest
 
 sources:
   - src

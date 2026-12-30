@@ -11,6 +11,7 @@ on:
       - scripts/package.py
       - scripts/release_common.py
       - project.*.yml
+      - typephp-box.manifest
       - composer.json
       - composer.lock
       - LICENSE
@@ -38,6 +39,7 @@ jobs:
     timeout-minutes: 60
     env:
       TYPEPHP_DEDICATED_CI: '1'
+      WEBVIEW2_VERSION: '1.0.4443.33'
     steps:
       - uses: actions/checkout@v4
         with:
