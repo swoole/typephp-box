@@ -225,7 +225,8 @@ function typephp_ipc_selftest(): bool
         && is_file(__DIR__ . '/../vendor/autoload.php')
         && is_file(__DIR__ . '/../vendor/composer/installed.php')
         && is_file(__DIR__ . '/../vendor/swoole/typephp-gui/framework/core/Registry.php')
-        && is_file(__DIR__ . '/../composer.lock');
+        && is_file(__DIR__ . '/../composer.lock')
+        && (typephp_is_windows() || (!php_ini_loaded_file() && !php_ini_scanned_files()));
     echo 'EMBEDDED_SELFTEST=' . ($assets ? 'ok' : 'fail') . "\n";
     echo 'IPC_SELFTEST=ok=' . $ok . ' failed=' . count($failures) . ' asset=' . ($assets ? 'ok' : 'fail')
         . ' errors=' . implode(' | ', $failures) . "\n";

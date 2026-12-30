@@ -69,6 +69,14 @@ def smoke(binary, info, gui=False):
         env.update({key: home for key in ('HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP',
                                           'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME')})
 
+        # A user may start Box in a project directory with custom PHP settings.
+        if SYSTEM != 'windows':
+            scan = Path(home) / 'conf.d'
+            scan.mkdir()
+            (Path(home) / 'php.ini').write_text('precision=14\n')
+            (scan / '99-local.ini').write_text('precision=15\n')
+            env.update(PHPRC=home, PHP_INI_SCAN_DIR=str(scan))
+
         def probe(flag):
             result = subprocess.run([binary], env={**env, flag: '1'}, cwd=home, timeout=45,
                                     capture_output=True, encoding='utf-8', errors='replace')
