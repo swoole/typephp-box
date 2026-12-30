@@ -81,7 +81,7 @@ class ReleaseTests(unittest.TestCase):
             (sdk / name).touch()
         header.touch()
         def imports(*args):
-            return '  extra.dll' if args[-1].name == 'php_swoole.dll' else ''
+            return '  php_sockets.dll\n  extra.dll' if args[-1].name == 'php_swoole.dll' else ''
         with patch.object(package, 'ROOT', self.base), patch.object(package, 'ARCH', 'x86_64'), \
              patch.object(package, 'command', side_effect=imports), \
              patch.dict(os.environ, SystemRoot=str(self.base)):
@@ -95,6 +95,8 @@ class ReleaseTests(unittest.TestCase):
             (sdk / 'extra.dll').touch()
             package.windows_runtime(exe, [sdk], None)
             self.assertTrue((self.root / 'extra.dll').is_file())
+            self.assertTrue((self.root / 'ext/php_sockets.dll').is_file())
+            self.assertFalse((self.root / 'php_sockets.dll').exists())
             self.assertFalse((self.root / 'ext/php_unused.dll').exists())
             ini = (self.root / 'php.ini').read_text()
             self.assertLess(ini.index('extension=php_sockets.dll'), ini.index('extension=php_swoole.dll'))

@@ -148,6 +148,9 @@ def windows_runtime(binary, dirs, certificate):
             dest = binary.parent / name
             if dest.exists() or name.lower().startswith(('api-ms-', 'ext-ms-')):
                 continue
+            # php.ini has already loaded this dependency from ext/ before Swoole.
+            if image.name.lower() == 'php_swoole.dll' and name.lower() == 'php_sockets.dll':
+                continue
             src = next((d / name for d in (sdk, sdk / 'ext') if (d / name).is_file()), None)
             if src:
                 copy(src, dest)
@@ -279,7 +282,7 @@ def publish(args, info):
             require(not args.app.exists(), f'Output already exists: {args.app}')
             shutil.copytree(app, args.app)
         sums = Path(tmp) / (label + '.sha256')
-        sums.write_text(''.join(f'{digest(p)}  {p.name}\n' for p in artifacts), encoding='ascii')
+        sums.write_text(''.join(f'{digest(p)}  {p.name}\n' for p in artifacts), encoding='ascii', newline='\n')
         if args.sign_key:
             for artifact in list(artifacts):
                 signature = Path(str(artifact) + '.sig')

@@ -111,7 +111,7 @@ jobs:
           $package = $zip[0]
           $checksum = [IO.Path]::ChangeExtension($package.FullName, '.sha256')
           $digest = (Get-FileHash $package.FullName -Algorithm SHA256).Hash
-          if ((Get-Content $checksum -Raw).Trim() -ne "$digest  $($package.Name)") {
+          if ((Get-Content $checksum -Raw) -ne "$digest  $($package.Name)`n") {
             throw 'Box ZIP checksum mismatch'
           }
           $dir = Join-Path $env:RUNNER_TEMP '开发工具 TypePHP Box'

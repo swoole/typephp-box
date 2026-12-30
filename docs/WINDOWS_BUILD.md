@@ -16,7 +16,7 @@ SDK 二进制不提交到仓库。Windows 不会在系统目录提供可直接�
 
 ## 获取 SDK
 
-在 Box 根目录运行 GUI 包的下载脚本。可用 `WEBVIEW2_VERSION` 固定版本。使用同级源码时将 `vendor\swoole\typephp-gui` 换成 `..\typephp-gui`。
+在 Box 根目录运行 GUI 包的下载脚本。可用 `WEBVIEW2_VERSION` 固定版本，当前 CI 使用 1.0.4443.33。使用同级源码时将 `vendor\swoole\typephp-gui` 换成 `..\typephp-gui`。
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
@@ -50,7 +50,7 @@ python -B scripts/build-windows.py --runtime-dir C:\sdk\typephp
 
 脚本从同一个根目录设置 PHP_HOME 和 PHPX_HOME，直接调用该包的 tpc.exe 编译 project.windows.yml。项目使用 GUI 子系统，生成 `.build\desktop\typephp-box\app\typephp-box.exe`。运行时 DLL 按导入表递归收集，只允许 SDK、本机系统 DLL 和单独准备的 WebView2Loader。先加载 sockets 再加载线程扩展。便携包只收录应用、运行依赖、最小 php.ini、声明和版本清单。UI、vendor 与 composer.lock 内嵌。用户无需安装 PHP、PHPX 或 Composer。
 
-打包自检清空 PHP 相关环境变量并限制 PATH，使用独立工作目录启动程序。验收还需在未安装开发工具的 Windows 桌面验证非 ASCII 路径、缺少 WebView2 Runtime、升级、回滚和卸载。可选代码签名见[发布说明](RELEASE.md)。
+程序通过 Windows 应用清单请求 UTF-8，启动时只指定 exe 同目录的 php.ini，禁用额外目录扫描，保留用户环境供受管理的 PHP 使用。打包自检限制 PATH，在独立工作目录提供另一份 php.ini 和额外的扫描目录，设置 PHPRC 及 PHP_INI_SCAN_DIR，验证不会影响 Box 的线程与扩展加载。验收还需在未安装开发工具的 Windows 桌面验证非 ASCII 路径、缺少 WebView2 Runtime、升级、回滚和卸载。可选代码签名见[发布说明](RELEASE.md)。
 
 ## 自检
 
