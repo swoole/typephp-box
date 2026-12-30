@@ -20,7 +20,7 @@ try {
     file_put_contents($file, $original);
     chmod($file, 0640);
     $args = ['key' => 'pm.max_children', 'line' => 4, 'revision' => typephp_config_revision($file), 'value' => '6'];
-    foreach ([['key' => 'other'], ['line' => 3], ['value' => "5\nother=2"], ['value' => "5\0"], ['revision' => 'old']] as $bad) {
+    foreach ([['key' => 'other'], ['line' => 3], ['value' => "5\nother=2"], ['value' => "5\0"], ['value' => '"unclosed'], ['revision' => 'old']] as $bad) {
         check(!typephp_config_edit($file, $bad + $args, true)['ok'], 'accepted invalid edit');
     }
     check(file_get_contents($file) === $original, 'failed edits changed file');
@@ -30,9 +30,11 @@ try {
     check(file_get_contents($file) === $expected, 'changed another pool or whitespace');
     if (!typephp_is_windows()) {
         check((fileperms($file) & 0777) === 0640, 'lost permissions');
-        check((fileperms(typephp_config_backup_path($file)) & 0777) === 0600, 'backup permissions');
+        check((fileperms(typephp_config_backup_path($file, $edit['revision'])) & 0777) === 0600, 'backup permissions');
     }
     check(!typephp_config_edit($file, $args, true)['ok'], 'stale edit');
+    $rejected = typephp_config_replace($file, 'outdated', 'different', true);
+    check(!$rejected['ok'] && count(glob($root . '/backups/*')) === 1, 'failed write discarded undo');
     file_put_contents($file, 'external');
     check(!typephp_config_restore($file, $edit['revision'])['ok'], 'overwrote external edit');
     check(file_get_contents($file) === 'external', 'external update lost');

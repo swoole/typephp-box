@@ -1,9 +1,9 @@
 <?php
 
 /** A config editor owns one snapshot of one regular file. */
-function typephp_config_backup_path(string $file): string
+function typephp_config_backup_path(string $file, string $revision): string
 {
-    return typephp_box_dir() . '/backups/' . hash('sha256', $file) . '.json';
+    return typephp_box_dir() . '/backups/' . hash('sha256', $file . "\0" . $revision) . '.json';
 }
 
 function typephp_config_writable(string $file): bool
@@ -29,6 +29,9 @@ function typephp_config_replace(string $file, string $before, string $after, boo
     if (!is_array($stat)) return ['ok' => false, 'error' => 'config.readonly'];
     $tmp = (string)@tempnam(dirname($file), '.box-');
     if ($tmp === '') return ['ok' => false, 'error' => 'config.write_failed'];
+    $revision = hash('sha256', $after);
+    $nextBackup = typephp_config_backup_path($file, $revision);
+    $pending = false;
     try {
         if (realpath(dirname($tmp)) !== realpath(dirname($file))
             || @file_put_contents($tmp, $after, LOCK_EX) !== strlen($after)) {
@@ -39,23 +42,33 @@ function typephp_config_replace(string $file, string $before, string $after, boo
             || !@chmod($tmp, $stat['mode'] & 0777))) {
             return ['ok' => false, 'error' => 'config.readonly'];
         }
-        if ($backup && !typephp_write_json(typephp_config_backup_path($file), [
-            'file' => $file, 'original' => base64_encode($before), 'revision' => hash('sha256', $after),
-        ])) return ['ok' => false, 'error' => 'config.backup_failed'];
+        // Keep the last successful undo until replacement has actually succeeded.
+        if ($backup) {
+            if (!typephp_write_json($nextBackup, [
+                'file' => $file, 'original' => base64_encode($before), 'revision' => $revision,
+            ])) return ['ok' => false, 'error' => 'config.backup_failed'];
+            $pending = true;
+        }
         clearstatcache(true, $file);
-        if (is_link($file) || @file_get_contents($file) !== $before) {
+        $latest = @stat($file);
+        if (!is_array($latest) || $latest['dev'] !== $stat['dev'] || $latest['ino'] !== $stat['ino']
+            || $latest['mode'] !== $stat['mode'] || !typephp_config_writable($file)
+            || @file_get_contents($file) !== $before) {
             return ['ok' => false, 'error' => 'config.changed'];
         }
         if (!@rename($tmp, $file)) return ['ok' => false, 'error' => 'config.write_failed'];
-        return ['ok' => true, 'changed' => true, 'file' => $file, 'revision' => hash('sha256', $after)];
+        $pending = false;
+        if ($backup) @unlink(typephp_config_backup_path($file, hash('sha256', $before)));
+        return ['ok' => true, 'changed' => true, 'file' => $file, 'revision' => $revision];
     } finally {
+        if ($pending) @unlink($nextBackup);
         if (is_file($tmp)) @unlink($tmp);
     }
 }
 
 function typephp_config_restore(string $file, string $revision): array
 {
-    $path = typephp_config_backup_path($file);
+    $path = typephp_config_backup_path($file, $revision);
     $entry = json_decode((string)@file_get_contents($path), true);
     $current = @file_get_contents($file);
     if (!is_array($entry) || ($entry['file'] ?? '') !== $file || !is_string($current)
@@ -84,7 +97,8 @@ function typephp_config_comment(string $value): string
             return substr($value, strlen(rtrim(substr($value, 0, $i))));
         }
     }
-    return '';
+    // A single-line editor must never introduce an unterminated string.
+    return $quote === '' ? '' : "\0";
 }
 
 function typephp_parse_ini_line(string $line, string &$key, string &$value, bool &$active): bool
@@ -98,7 +112,9 @@ function typephp_parse_ini_line(string $line, string &$key, string &$value, bool
     $key = trim(substr($text, 0, $eq));
     if (preg_match('/^[A-Za-z_][A-Za-z0-9_.-]*(?:\[[A-Za-z0-9_.-]*\])?$/D', $key) !== 1) return false;
     $raw = substr($text, $eq + 1);
-    $value = trim(substr($raw, 0, strlen($raw) - strlen(typephp_config_comment($raw))));
+    $comment = typephp_config_comment($raw);
+    if ($comment === "\0") return false;
+    $value = trim(substr($raw, 0, strlen($raw) - strlen($comment)));
     return true;
 }
 
