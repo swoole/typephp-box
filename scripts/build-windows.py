@@ -12,6 +12,9 @@ from release_common import SYSTEM, require, smoke
 def build(directory):
     require(SYSTEM == 'windows', 'Run in a VS x64 developer shell')
     sdk = windows_sdk([directory])
+    for filename in ('opcode_unserialize.h', 'opcode_unserialize_85.c'):
+        require((sdk / 'phpx/thirdparty/opcache' / filename).is_file(),
+                f'Missing PHPX decoder {filename}. See docs/bugs/windows-sdk-opcache.md')
     require((ROOT / 'vendor/autoload.php').is_file(), 'Install the locked Composer dependencies first')
     require((ROOT / 'sdk/windows/WebView2Loader.dll').is_file(), 'Fetch the WebView2 SDK first')
     jobs = str((os.cpu_count() or 1) if os.environ.get('TYPEPHP_DEDICATED_CI') == '1' else 1)

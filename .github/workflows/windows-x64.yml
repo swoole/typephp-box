@@ -72,6 +72,27 @@ jobs:
           $roots = @(Get-ChildItem $dir -Directory)
           if ($roots.Count -ne 1) { throw 'Expected one SDK root' }
           "BOX_SDK=$($roots[0].FullName)" >> $env:GITHUB_ENV
+          "BOX_COMPILER_TAG=$env:TAG" >> $env:GITHUB_ENV
+      # The 0.12.0 ZIP omits the decoder sources. See docs/bugs/windows-sdk-opcache.md.
+      - uses: actions/checkout@v4
+        if: env.BOX_COMPILER_TAG == 'v0.12.0'
+        with:
+          repository: swoole/phpx
+          ref: 9aca95b5559ab32108df73ca312d0c6a991359b3 # v2.11.0, as used by Compiler
+          sparse-checkout: thirdparty/opcache
+          path: .build/phpx
+          persist-credentials: false
+      - name: Complete the temporary v0.12.0 SDK from its matching PHPX source
+        if: env.BOX_COMPILER_TAG == 'v0.12.0'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:BOX_SDK 'phpx/thirdparty/opcache'
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          foreach ($file in 'opcode_unserialize.h', 'opcode_unserialize_85.c', 'LICENSE') {
+            Copy-Item ".build/phpx/thirdparty/opcache/$file" -Destination $dest
+          }
+          Copy-Item .build/phpx/LICENSE "$env:BOX_SDK/licenses/phpx.txt"
+          Copy-Item "$dest/LICENSE" "$env:BOX_SDK/licenses/opcache.txt"
       - name: Compile, relocate, check embedded assets and package
         shell: pwsh
         run: |

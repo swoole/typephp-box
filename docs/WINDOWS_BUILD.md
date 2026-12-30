@@ -38,6 +38,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\sc
 
 当前固定 [TypePHP v0.12.0](https://github.com/swoole/typephp/releases/tag/v0.12.0) 的 `tpc_v0.12.0_windows_x64_php8.5.14-zts.zip`。ZIP 的 SHA-256 为 `830d7689aa75428259652611dbf570dfcfc9ae3cd35a794637126f6d93269c8b`。该 SDK 配套 PHPX v2.11.0 与开启线程的 Swoole 6.3.3 DLL。Windows 使用整套 SDK，Linux 与 macOS 从同一份 Swoole master 源码构建。Windows 不需要应用端另行编译扩展。
 
+v0.12.0 的官方 ZIP [缺少解码器源码](bugs/windows-sdk-opcache.md)。CI 会在临时目录补齐文件。手工构建时将 [PHPX v2.11.0 的 thirdparty/opcache](https://github.com/swoole/phpx/tree/v2.11.0/thirdparty/opcache) 目录复制到解压后的 `phpx/thirdparty/opcache`，并将 PHPX 和 opcache 的 LICENSE 分别放到 SDK 的 `licenses/phpx.txt`、`licenses/opcache.txt`。保留原包的 DLL 和导入库。
+
 ~~~powershell
 composer install --no-dev --prefer-dist --no-scripts --no-plugins
 powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1

@@ -8,6 +8,8 @@
 
 ## Box 工具链问题与修复
 
+- 待上游修复，TypePHP v0.12.0 的 [Windows SDK 遗漏 PHPX 解码器源码](bugs/windows-sdk-opcache.md)。Box 构建时从配套 PHPX 补齐。
+
 - TypePHP v0.12.0 已修复 [php-builder 线程选项缺失](bugs/php-builder-threads.md)
 - Swoole master 的 9aea0becd 已修复 [私有 PHP 启动崩溃](bugs/private-php-startup.md)
 - TypePHP v0.12.0 已修复 [大小写不敏感文件系统的 arginfo 文件冲突](bugs/arginfo-case.md)
