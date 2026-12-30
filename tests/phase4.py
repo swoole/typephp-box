@@ -57,15 +57,25 @@ class ReleaseTests(unittest.TestCase):
         package.metadata(self.base, sync=True)
         self.assertEqual(package.metadata(self.base), manifest)
 
+    def test_dynamic_php_rejected(self):
+        for name in ('libphp.so', 'libphpx.so.1', 'libphp.dylib', 'php8ts.dll', 'phpx.dll', 'swoole.so'):
+            with self.assertRaisesRegex(ValueError, 'php-builder'):
+                package.check_runtime_library(name)
+        package.check_runtime_library('libwebkit2gtk-4.1.so.0')
+        package.check_runtime_library('WebView2Loader.dll')
+
     def test_windows_imports(self):
         sdk = self.base / 'sdk'
         sdk.mkdir()
         exe = self.root / 'typephp-box.exe'
         exe.touch()
-        for name in ('phpx.dll', 'php8ts.dll', 'libmpdec++-4.0.1.dll', 'WebView2Loader.dll'):
+        (sdk / 'windows').mkdir()
+        (sdk / 'windows/WebView2Loader.dll').touch()
+        (sdk / 'ext').mkdir()
+        for name in ('php8ts.dll', 'phpx.dll', 'ext/php_swoole.dll', 'ext/php_unused.dll'):
             (sdk / name).touch()
         def imports(*args):
-            return '  extra.dll' if args[-1].name == 'php8ts.dll' else ''
+            return '  extra.dll' if args[-1].name == 'php_swoole.dll' else ''
         with patch.object(package, 'ROOT', self.base), patch.object(package, 'ARCH', 'x86_64'), \
              patch.object(package, 'command', side_effect=imports), \
              patch.dict(os.environ, SystemRoot=str(self.base)):
@@ -74,6 +84,8 @@ class ReleaseTests(unittest.TestCase):
             (sdk / 'extra.dll').touch()
             package.windows_runtime(exe, [sdk], None)
             self.assertTrue((self.root / 'extra.dll').is_file())
+            self.assertFalse((self.root / 'ext/php_unused.dll').exists())
+            self.assertIn('extension=php_swoole.dll', (self.root / 'php.ini').read_text())
 
     def test_mac_nested_libraries(self):
         exe = self.root / entry(self.info, 'macos')

@@ -4,6 +4,7 @@
 #[Native]
 enum PhpSource: string
 {
+    case System = 'system';
     case Opt = 'opt';
     case PhpBrew = 'phpbrew';
     case TypePhp = 'typephp';
@@ -13,6 +14,7 @@ enum PhpSource: string
     public function label(): string
     {
         return match ($this) {
+            self::System => 'Debian / Ubuntu',
             self::Opt => '/opt',
             self::PhpBrew => 'phpbrew',
             self::TypePhp => 'typephp',
@@ -47,6 +49,7 @@ final class PhpInstallation
             'name' => $this->name,
             'path' => $this->path,
             'source' => $this->source->value,
+            'managed' => $this->source !== PhpSource::System,
             'source_label' => $this->source->label(),
             'version' => $this->version,
             'version_id' => $this->versionId,
@@ -67,7 +70,6 @@ function typephp_scan_php_roots(): std::vector<string>
 {
     $roots = std::vector<string>();
     if (typephp_is_windows()) {
-        $roots[] = 'D:/workspace';
         $roots[] = 'C:/';
         $roots[] = 'C:/tools';
         $roots[] = 'C:/Program Files';
@@ -150,15 +152,17 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
                 break;
             }
         }
-        if ($versionFile === '') {
+        if ($versionFile === '' && !is_file($path . '/php.ini-production') && !is_file($path . '/php.ini-development')) {
             return null;
         }
         $install->phpBinary = $phpBin;
-        $install->version = typephp_read_define($versionFile, 'PHP_VERSION');
-        $install->versionId = (int)typephp_read_define($versionFile, 'PHP_VERSION_ID');
+        if ($versionFile !== '') {
+            $install->version = typephp_read_define($versionFile, 'PHP_VERSION');
+            $install->versionId = (int)typephp_read_define($versionFile, 'PHP_VERSION_ID');
+        }
         $code = 'echo PHP_VERSION . chr(124) . PHP_VERSION_ID . chr(124) . PHP_ZTS . chr(124) . PHP_DEBUG;';
         $raw = trim(typephp_shell_exec(
-            escapeshellarg($phpBin) . ' -r ' . escapeshellarg($code) . ' 2>NUL'
+            escapeshellarg($phpBin) . ' -n -r ' . escapeshellarg($code) . ' 2>NUL'
         ));
         $parts = explode('|', $raw);
         if (count($parts) >= 4) {
@@ -169,6 +173,7 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
         } else {
             $install->zts = is_file($path . '/dev/php8ts.lib') || is_file($path . '/SDK/lib/php8ts.lib');
         }
+        if ($install->versionId <= 0) return null;
         $install->embed = is_file($path . '/php8embed.lib');
         $extDir = $path . '/ext';
         if (is_dir($extDir)) {
@@ -237,6 +242,11 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
     }
 
     $iniCandidates = [$path . '/etc/php.ini', $path . '/lib/php.ini'];
+    if ($source === PhpSource::Brew && $install->versionId > 0) {
+        $prefix = explode('/Cellar/', $path)[0];
+        $iniCandidates[] = $prefix . '/etc/php/' . intdiv($install->versionId, 10000)
+            . '.' . (intdiv($install->versionId, 100) % 100) . '/php.ini';
+    }
     foreach ($iniCandidates as $ini) {
         if (is_file($ini)) {
             $install->iniPath = $ini;
@@ -283,6 +293,36 @@ function typephp_win_scan_php_dirs(): std::vector<string>
     return $dirs;
 }
 
+/** Versioned distribution packages keep CLI and FPM configuration trees separate. */
+function typephp_system_php(string $dir): ?PhpInstallation
+{
+    $minor = basename($dir);
+    if (preg_match('/^[0-9]+\.[0-9]+$/D', $minor) !== 1) return null;
+    $bin = '/usr/bin/php' . $minor;
+    if (!is_executable($bin) || !is_dir($dir . '/cli')) return null;
+    $code = 'echo PHP_VERSION,"|",PHP_VERSION_ID,"|",PHP_ZTS,"|",PHP_DEBUG,"|",PHP_EXTENSION_DIR;';
+    $raw = typephp_shell_exec(typephp_timeout_cmd('3s',
+        escapeshellarg($bin) . ' -n -r ' . escapeshellarg($code) . ' 2>/dev/null'));
+    $parts = explode('|', trim($raw));
+    if (count($parts) !== 5 || !str_starts_with($parts[0], $minor . '.')) return null;
+    $install = new PhpInstallation();
+    $install->source = PhpSource::System;
+    $install->name = 'php' . $minor;
+    $install->path = $dir;
+    $install->phpBinary = $bin;
+    $install->version = $parts[0];
+    $install->versionId = (int)$parts[1];
+    $install->zts = $parts[2] === '1';
+    $install->debug = $parts[3] === '1';
+    if (is_dir($parts[4])) {
+        $install->extensionDir = $parts[4];
+        $files = glob($parts[4] . '/*.so');
+        $install->extensionCount = is_array($files) ? count($files) : 0;
+    }
+    if (is_file($dir . '/cli/php.ini')) $install->iniPath = $dir . '/cli/php.ini';
+    return $install;
+}
+
 #[Native]
 function typephp_scan_php_installs(): std::vector<PhpInstallation>
 {
@@ -311,7 +351,7 @@ function typephp_scan_php_installs(): std::vector<PhpInstallation>
     foreach (typephp_scan_php_roots() as $root) {
         typephp_job_checkpoint();
         $pattern = typephp_is_macos() && strpos($root, '/Cellar') !== false
-            ? $root . '/php-*/*'
+            ? $root . '/php*/*'
             : $root . '/php-*';
         $dirs = glob($pattern);
         if (!is_array($dirs)) {
@@ -319,12 +359,24 @@ function typephp_scan_php_installs(): std::vector<PhpInstallation>
         }
         foreach ($dirs as $dir) {
             typephp_job_checkpoint();
+            if (strpos($root, '/Cellar') !== false
+                && preg_match('/^php(@[0-9.]+)?$/D', basename(dirname($dir))) !== 1) continue;
             if (!is_dir($dir)) {
                 continue;
             }
             $install = typephp_probe_php($dir, typephp_php_source($dir));
             if ($install !== null) {
                 $installs[] = $install;
+            }
+        }
+    }
+    if (PHP_OS_FAMILY === 'Linux') {
+        $systemDirs = glob('/etc/php/*');
+        if (is_array($systemDirs)) {
+            foreach ($systemDirs as $dir) {
+                typephp_job_checkpoint();
+                $system = typephp_system_php((string)$dir);
+                if ($system !== null) $installs[] = $system;
             }
         }
     }

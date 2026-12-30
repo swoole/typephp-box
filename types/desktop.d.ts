@@ -14,6 +14,7 @@ interface DesktopCommands {
   "async_job_status": { windows: "main"; args: [payload: { job_id: string }, options?: DesktopInvokeOptions]; result: unknown };
   "clipboard_read": { windows: "main"; args: [payload?: undefined, options?: DesktopInvokeOptions]; result: { text: string } };
   "clipboard_write": { windows: "main"; args: [payload: { text: string }, options?: DesktopInvokeOptions]; result: { ok: boolean; bytes: number } };
+  "config_restore": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "databases": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "db_credentials_get": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "db_credentials_save": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
@@ -62,6 +63,7 @@ interface DesktopCommands {
   "project_add": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "project_list": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "project_open": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
+  "project_php": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "project_refresh": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "project_remove": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "projects": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };

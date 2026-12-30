@@ -10,6 +10,10 @@ TypePHP Box 是基于 TypePHP GUI 的开发者桌面工具集。它可以管理�
 
 [PHP 入口](src/main.php) 负责启动，[窗口适配](src/WebViewApi.php) 负责配置主窗口，[任务调度](src/ThreadJobs.php) 通过 `std::thread()` 管理后台任务。界面文件位于 [ui](ui/)。原生后端由 GUI 包提供。
 
+## 下载与版本计划
+
+Box 通过 [GitHub Releases](https://github.com/swoole/typephp-box/releases) 提供安装包。首版 v0.1.0 开发中，优先验收 Linux x64，macOS 和 Windows 在各自通过验收后提供下载。详见[产品开发计划与验收单](docs/PRODUCT_PLAN.md)。
+
 ## 从本地源码运行
 
 把 `typephp-box` 与 `typephp-gui` 放在同一父目录。需要 Python 3.10+、匹配的 TypePHP 编译器、PHPX、ZTS Embed PHP 和线程运行时，具体版本见[线程与工具链](docs/THREADS.md)。Linux 示例配置面向 x86-64，需安装 GTK3、X11、WebKitGTK 4.1 开发包。macOS 需 Xcode 命令行工具。Windows 参见[构建说明](docs/WINDOWS_BUILD.md)。
@@ -25,9 +29,9 @@ python3 -B desktop.py run --no-build
 
 使用 `python3 -B desktop.py dev` 启动开发版并监听前端改动。工具优先使用 `TYPEPHP_GUI_HOME` 指定的目录，其次查找 `vendor/swoole/typephp-gui` 和同级 `../typephp-gui`。编译器也可放在同级 `typephp-compiler` 或 `compiler` 目录。普通版本输出到 `.build/desktop/typephp-box/app/`。
 
-## 用 Composer 安装
+## 开发时安装 GUI 依赖
 
-两个包在所用 Composer 仓库发布后，可用 `composer create-project swoole/typephp-box my-box dev-main` 安装开发版。已有 Box 源码时，在根目录执行 `composer install`。安装完成后可直接使用 `vendor/bin/tpg build` 和 `vendor/bin/tpg run --no-build`。编译工具链需单独安装。
+Box 不发布到 Packagist。GUI 包发布后，在 Box 源码根目录执行 `composer install` 安装构建依赖，再运行 `vendor/bin/tpg build` 和 `vendor/bin/tpg run --no-build`。从源码构建需单独准备工具链。
 
 发布前可在同级检出 GUI 的 `main` 分支，使用临时 Composer 清单验证本地依赖，仓库清单保持不变。
 

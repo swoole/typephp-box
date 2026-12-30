@@ -2,6 +2,12 @@ name: typephp-box
 version: 0.1.0
 # std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
+sapi: embed
+php-version: '8.5'
+php-builder:
+  zts: on
+  debug: off
+  extensions: [swoole, sockets]
 cxx-std: c++17
 
 sources:
@@ -17,6 +23,8 @@ sources:
 
 embedded-files:
   - ui
+  - vendor
+  - composer.lock
 
 # Linux/WebKitGTK 4.1 + GTK3. Install with:
 #   sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev pkg-config

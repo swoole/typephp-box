@@ -113,6 +113,10 @@ function typephp_fpm_same_master(FpmStatus $before, FpmStatus $now): bool
 /** The dashboard only needs the binary path, not a process snapshot. */
 function typephp_fpm_binary(PhpInstallation $install): string
 {
+    if (preg_match('#^/etc/php/[0-9]+[.][0-9]+$#D', $install->path) === 1) {
+        $binary = '/usr/sbin/php-fpm' . basename($install->path);
+        return is_file($binary) ? $binary : '';
+    }
     $binCandidates = typephp_is_windows()
         ? [$install->path . '/php-fpm.exe', $install->path . '/bin/php-fpm.exe']
         : [$install->path . '/sbin/php-fpm', $install->path . '/bin/php-fpm'];
@@ -134,14 +138,16 @@ function typephp_probe_fpm(
     $status->version = $install->version;
 
     $status->fpmBinary = typephp_fpm_binary($install);
-    $confCandidates = [$install->path . '/etc/php-fpm.conf', $install->path . '/lib/php-fpm.conf'];
+    $system = preg_match('#^/etc/php/[0-9]+[.][0-9]+$#D', $install->path) === 1;
+    $confCandidates = $system ? [$install->path . '/fpm/php-fpm.conf']
+        : [$install->path . '/etc/php-fpm.conf', $install->path . '/lib/php-fpm.conf'];
     foreach ($confCandidates as $conf) {
         if (is_file($conf)) {
             $status->confPath = $conf;
             break;
         }
     }
-    $poolConf = $install->path . '/etc/php-fpm.d/www.conf';
+    $poolConf = $install->path . ($system ? '/fpm/pool.d/www.conf' : '/etc/php-fpm.d/www.conf');
     if (is_file($poolConf)) {
         $status->poolConfPath = $poolConf;
     }

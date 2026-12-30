@@ -34,6 +34,7 @@ enum SystemActionId: string
     case ProjectList = 'project_list';
     case ProjectAdd = 'project_add';
     case ProjectRemove = 'project_remove';
+    case ProjectPhp = 'project_php';
     case ProjectRefresh = 'project_refresh';
     case ProjectOpen = 'project_open';
     case SettingsSet = 'settings_set';
@@ -72,6 +73,7 @@ function typephp_route_system_action(SystemActionId $id, array $payload): array
         SystemActionId::ProjectList => typephp_cmd_projects($payload, 'project_list'),
         SystemActionId::ProjectAdd => typephp_cmd_projects($payload, 'project_add'),
         SystemActionId::ProjectRemove => typephp_cmd_projects($payload, 'project_remove'),
+        SystemActionId::ProjectPhp => typephp_cmd_projects($payload, 'project_php'),
         SystemActionId::ProjectRefresh => typephp_cmd_projects($payload, 'project_refresh'),
         SystemActionId::ProjectOpen => typephp_project_open_tool($payload),
         SystemActionId::SettingsSet => typephp_cmd_settings_set($payload),

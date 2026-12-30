@@ -39,7 +39,7 @@ function typephp_job_commands(): array
         'docker_logs', 'apt_search', 'db_redis_info', 'db_redis_keys', 'db_redis_get',
         'db_sqlite_inspect', 'db_mysql_connect', 'db_mysql_tables', 'db_mysql_rows',
         'db_sql_tables', 'db_sql_query', 'db_sql_schema',
-        'projects', 'project_add', 'project_remove', 'project_refresh',
+        'projects', 'project_add', 'project_remove', 'project_refresh', 'project_php',
     ];
     foreach ($reads as $read) {
         $commands[$read] = $read;

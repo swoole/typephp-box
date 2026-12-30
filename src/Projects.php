@@ -12,8 +12,17 @@ function typephp_projects_load(): array
     if (!is_file($file)) {
         return [];
     }
-    $data = json_decode((string)file_get_contents($file), true);
-    return is_array($data) ? array_values($data) : [];
+    $raw = (string)@file_get_contents($file);
+    $data = json_decode($raw, true);
+    if (!is_array($data) || !array_is_list($data) || !str_starts_with(ltrim($raw), '[')) {
+        throw new RuntimeException('Cannot read projects.json. Restore the file before editing projects.');
+    }
+    foreach ($data as $entry) {
+        if (!is_array($entry) || !is_string($entry['path'] ?? null) || $entry['path'] === '') {
+            throw new RuntimeException('Invalid project in projects.json. Original file preserved.');
+        }
+    }
+    return $data;
 }
 
 function typephp_projects_save(array $projects): bool
@@ -768,6 +777,7 @@ function typephp_cmd_projects(array $payload, string $action): array
                 $analysis = typephp_project_analyze($oldPath);
                 $projects[$i]['error'] = $analysis['ok'] ? '' : ($analysis['error'] ?? 'invalid directory');
                 if ($analysis['ok']) {
+                    $analysis['php_path'] = (string)($projects[$i]['php_path'] ?? '');
                     $projects[$i] = $analysis;
                     if ($oldName !== '') {
                         $projects[$i]['name'] = $oldName;
@@ -794,6 +804,7 @@ function typephp_cmd_projects(array $payload, string $action): array
             }
         }
         if ($found >= 0) {
+            $analysis['php_path'] = (string)($projects[$found]['php_path'] ?? '');
             $projects[$found] = $analysis;
         } else {
             $projects[] = $analysis;
@@ -818,7 +829,7 @@ function typephp_cmd_projects(array $payload, string $action): array
         }
         return ['ok' => true, 'removed' => $removed, 'projects' => $kept];
     }
-    if ($action === 'project_refresh') {
+    if ($action === 'project_refresh' || $action === 'project_php') {
         $found = -1;
         for ($i = 0; $i < count($projects); $i++) {
             if (isset($projects[$i]['path']) && $projects[$i]['path'] === $path) {
@@ -829,10 +840,20 @@ function typephp_cmd_projects(array $payload, string $action): array
         if ($found < 0) {
             return ['ok' => false, 'error' => 'project not found'];
         }
+        if ($action === 'project_php') {
+            $binding = $payload['php_path'] ?? null;
+            if (!is_string($binding) || ($binding !== '' && !typephp_known_php($binding))) {
+                return ['ok' => false, 'error' => 'PHP installation not found'];
+            }
+            $projects[$found]['php_path'] = $binding;
+            if (!typephp_projects_save($projects)) return ['ok' => false, 'error' => 'cannot save projects'];
+            return ['ok' => true, 'projects' => $projects];
+        }
         $analysis = typephp_project_analyze($path);
         if (!$analysis['ok']) {
             return $analysis;
         }
+        $analysis['php_path'] = (string)($projects[$found]['php_path'] ?? '');
         $oldName = isset($projects[$found]['name']) ? (string)$projects[$found]['name'] : '';
         $analysis['name'] = typephp_project_display_name($payload, $analysis);
         if ($oldName !== '' && (!isset($payload['name']) || trim((string)$payload['name']) === '')) {

@@ -11,6 +11,12 @@ function typephp_find_install(std::vector<PhpInstallation> $installs, string $pa
     return null;
 }
 
+function typephp_known_php(string $path): bool
+{
+    $installs = typephp_scan_php_installs();
+    return typephp_find_install($installs, $path) !== null;
+}
+
 function typephp_saved_install_path(): string
 {
     $file = typephp_box_dir() . '/install';

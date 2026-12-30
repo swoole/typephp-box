@@ -15,6 +15,9 @@ final class PhpExtension
     public ExtensionState $state = ExtensionState::Disabled;
     public string $source = '';
     public bool $zend = false;
+    public string $revision = '';
+    public bool $writable = false;
+    public bool $ambiguous = false;
 
     /** Convert to a Zend array only at the JSON IPC boundary. */
     public function toPayload(): array
@@ -25,6 +28,9 @@ final class PhpExtension
             'state' => $this->state->value,
             'source' => $this->source,
             'zend' => $this->zend,
+            'revision' => $this->revision,
+            'writable' => $this->writable,
+            'ambiguous' => $this->ambiguous,
         ];
     }
 }
@@ -49,25 +55,6 @@ function typephp_scan_ini_files(PhpInstallation $install): std::vector<string>
     return $files;
 }
 
-/** Parse `extension=name` / `zend_extension=name` from ini lines. */
-function typephp_ini_directive(string $line, string &$name): string
-{
-    $trimmed = trim($line);
-    if ($trimmed === '' || $trimmed[0] === ';' || $trimmed[0] === '#') {
-        return '';
-    }
-    $eq = strpos($trimmed, '=');
-    if ($eq === false) {
-        return '';
-    }
-    $key = trim(substr($trimmed, 0, $eq));
-    if ($key !== 'extension' && $key !== 'zend_extension') {
-        return '';
-    }
-    $name = trim(str_replace(['"', "'"], '', trim(substr($trimmed, $eq + 1))));
-    return $key;
-}
-
 /** Scan .so files in the active extension directory with ini enable state. */
 #[Native]
 function typephp_scan_extensions(PhpInstallation $install): std::vector<PhpExtension>
@@ -76,22 +63,23 @@ function typephp_scan_extensions(PhpInstallation $install): std::vector<PhpExten
     if ($install->extensionDir === '') {
         return $out;
     }
-    $enabled = std::map<string, string>();
-    $zend = std::map<string, bool>();
+    $declarations = [];
+    $revisions = [];
+    $permissions = [];
     foreach (typephp_scan_ini_files($install) as $iniFile) {
         typephp_job_checkpoint();
-        $lines = explode("\n", (string)file_get_contents($iniFile));
-        foreach ($lines as $line) {
-            $name = '';
-            $key = typephp_ini_directive((string)$line, $name);
-            if ($key !== '' && $name !== '') {
-                if (typephp_is_windows()) {
-                    $name = (string)preg_replace('/\.dll$/i', '', $name);
-                    $name = (string)preg_replace('/^php_/', '', $name);
-                }
-                $enabled[$name] = $iniFile;
-                $zend[$name] = $key === 'zend_extension';
+        $text = @file_get_contents($iniFile);
+        if (!is_string($text)) continue;
+        $revisions[$iniFile] = hash('sha256', $text);
+        $permissions[$iniFile] = typephp_config_writable($iniFile);
+        foreach (typephp_extension_declarations($text) as $row) {
+            $id = $row['name'];
+            if (isset($declarations[$id]) && $declarations[$id]['active']) {
+                if ($row['active']) $declarations[$id]['ambiguous'] = true;
+                continue;
             }
+            $row['file'] = $iniFile;
+            $declarations[$id] = $row;
         }
     }
     $pattern = typephp_is_windows()
@@ -102,18 +90,17 @@ function typephp_scan_extensions(PhpInstallation $install): std::vector<PhpExten
         return $out;
     }
     foreach ($files as $file) {
-        $base = basename($file);
-        $name = typephp_is_windows()
-            ? preg_replace('/^php_/', '', substr($base, 0, strlen($base) - 4))
-            : substr($base, 0, strlen($base) - 3);
+        $name = typephp_extension_id((string)$file);
         $ext = new PhpExtension();
         $ext->name = $name;
         $ext->file = $file;
-        if (isset($enabled[$name])) {
-            $ext->zend = $zend[$name];
-            $ext->state = ExtensionState::Enabled;
-            $ext->source = $enabled[$name];
-        }
+        $row = $declarations[$name] ?? [];
+        $ext->zend = (bool)($row['zend'] ?? in_array($name, ['opcache', 'xdebug'], true));
+        $ext->ambiguous = (bool)($row['ambiguous'] ?? false);
+        if ($row['active'] ?? false) $ext->state = ExtensionState::Enabled;
+        $ext->source = (string)($row['file'] ?? $install->iniPath);
+        $ext->revision = (string)($revisions[$ext->source] ?? '');
+        $ext->writable = !$ext->ambiguous && (bool)($permissions[$ext->source] ?? false);
         $out[] = $ext;
     }
     return $out;
@@ -128,40 +115,3 @@ function typephp_extension_items(PhpInstallation $install): array
     }
     return $items;
 }
-
-/** Rewrite one ini file, enabling or disabling an extension directive. */
-function typephp_toggle_ini_extension(string $iniFile, string $name, bool $enable): bool
-{
-    if ($iniFile === '' || !is_file($iniFile)) {
-        return false;
-    }
-    $content = (string)file_get_contents($iniFile);
-    $lines = preg_split('/\r?\n/', $content);
-    if (!is_array($lines)) {
-        return false;
-    }
-    $found = false;
-    $out = [];
-    foreach ($lines as $line) {
-        $extName = '';
-        $key = typephp_ini_directive((string)$line, $extName);
-        if ($key !== '' && $extName === $name) {
-            $found = true;
-            if ($enable) {
-                $out[] = ltrim((string)$line, " \t;");
-            } else {
-                $out[] = ';' . ltrim((string)$line, " \t;");
-            }
-        } else {
-            $out[] = (string)$line;
-        }
-    }
-    if (!$found && $enable) {
-        if (count($out) > 0 && $out[count($out) - 1] !== '') {
-            $out[] = '';
-        }
-        $out[] = 'extension=' . $name;
-    }
-    return file_put_contents($iniFile, implode("\n", $out) . "\n", LOCK_EX) !== false;
-}
-

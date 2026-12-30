@@ -2,6 +2,9 @@ name: typephp-box
 version: 0.1.0
 # std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
+sapi: embed
+php-version: '8.5'
+# Use a single TypePHP Compiler Windows x64 ZTS SDK for build and distribution.
 cxx-std: c++17
 # GUI subsystem: do not attach a console window on launch.
 no-console: true
@@ -19,6 +22,8 @@ sources:
 
 embedded-files:
   - ui
+  - vendor
+  - composer.lock
 
 # Fetch the WebView2 SDK headers/loader into sdk/windows before building:
 #   powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
@@ -32,15 +37,5 @@ ld-flags:
   - "ole32.lib"
   - "shell32.lib"
 
-# Build on Windows x64 with VS 2022 Build Tools and PHP 8.4 SDK:
-#   python -B desktop.py build --php-version 8.4
-# no-console: true above already selects the Windows GUI subsystem; the
-# --no-console CLI flag is equivalent and may be passed explicitly.
-#
-# Runtime DLLs must sit next to typephp-box.exe (Windows searches the exe
-# directory before PATH; an incompatible phpx.dll on PATH causes 0xC0000139
-# STATUS_ENTRYPOINT_NOT_FOUND and an immediate exit on launch):
-#   sdk/windows/WebView2Loader.dll           (from scripts/fetch-webview2-sdk.ps1, x64)
-#   <phpx>/build-msvc/phpx.dll               (same build as the phpx.lib linked against)
-#   <phpx>/build-msvc/libmpdec++-4.0.1.dll
-#   <php-sdk>/php8ts.dll                     (matching --php-version, T-Safe)
+# Build in a VS x64 terminal with the matching compiler SDK.
+# See docs/WINDOWS_BUILD.md for the application-local DLL layout.

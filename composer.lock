@@ -1,0 +1,59 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "fc7100e3b7b99ca5abb6bbc6e7773154",
+    "packages": [
+        {
+            "name": "swoole/typephp-gui",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/swoole/typephp-gui.git",
+                "reference": "2cfdde91ce0fcc030f1764390c50ca633e6d256b"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/swoole/typephp-gui/zipball/2cfdde91ce0fcc030f1764390c50ca633e6d256b",
+                "reference": "2cfdde91ce0fcc030f1764390c50ca633e6d256b",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.4"
+            },
+            "suggest": {
+                "swoole/typephp": "TypePHP AOT compiler, also usable through the TPC environment variable"
+            },
+            "default-branch": true,
+            "bin": [
+                "bin/tpg"
+            ],
+            "type": "library",
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "description": "Native GUI framework, WebView backends and project tools for TypePHP",
+            "support": {
+                "issues": "https://github.com/swoole/typephp-gui/issues",
+                "source": "https://github.com/swoole/typephp-gui/tree/main"
+            },
+            "time": "2026-12-30T04:42:22+00:00"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "stable",
+    "stability-flags": {
+        "swoole/typephp-gui": 20
+    },
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.4"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.9.0"
+}

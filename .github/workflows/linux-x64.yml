@@ -1,0 +1,80 @@
+name: Linux x64 candidate
+on:
+  push:
+    branches: [main, release/box-0.1]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: box-linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: swoole/typephp
+          ref: 264a4bc1c1f2c4fdc60c7580cb97f17377ccd1fe
+          path: .build/compiler
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: swoole/phpx
+          ref: fc40463f8975290c05a69d096f4e7d570f939242
+          path: .build/phpx
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: swoole/swoole-src
+          ref: 864072a0e8fa8d703a1bbd23a1f05402bf433229
+          path: .build/swoole
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+        env:
+          phpts: ts
+          fail-fast: true
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config autoconf bison re2c libgmp-dev libmpfr-dev libgtk-3-dev libx11-dev libwebkit2gtk-4.1-dev patchelf dpkg-dev fakeroot desktop-file-utils xvfb xauth dbus-x11
+          composer install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
+          composer --working-dir=.build/compiler install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
+      - name: Build and verify private runtime
+        run: bash scripts/ci-linux.sh
+      - name: Install on a clean system without PHP
+        run: |
+          docker run --rm -v "$PWD/dist:/packages:ro" ubuntu:22.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            cd /packages
+            sha256sum -c *.sha256
+            apt-get update -qq
+            apt-get install -y --no-install-recommends ./*.deb
+            ! command -v php || exit 1
+            cd /tmp
+            useradd -m tester
+            runuser -u tester -- env TYPEPHP_IPC_SELFTEST=1 typephp-box > /tmp/result
+            cat /tmp/result
+            grep -Fx THREAD_SELFTEST=ok /tmp/result
+            grep -Fx EMBEDDED_SELFTEST=ok /tmp/result
+            grep -E "^IPC_SELFTEST=ok=[1-9][0-9]* failed=0 asset=ok errors=$" /tmp/result
+            apt-get purge -y typephp-box
+            test ! -e /usr/lib/typephp-box
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typephp-box-linux-x86_64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            dist/*.deb
+            dist/*.zip
+            dist/*.sha256

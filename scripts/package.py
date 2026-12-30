@@ -44,31 +44,29 @@ def copy(src, dest):
     dest.chmod(0o755)
 
 
+def check_runtime_library(name):
+    require(not re.match(r'^(?:lib)?(?:php(?:x|[0-9]+(?:ts)?)?|swoole)(?:[._-]|$)', name, re.I),
+            f'Dynamic PHP runtime dependency {name}. Rebuild with php-builder.')
+
+
 def linux_runtime(binary):
-    # Resolve from the original RUNPATH. Do not accidentally ship a PATH/LD override.
+    # Only system libraries may remain. No search paths into the build machine.
     env = dict(clean_env(), LC_ALL='C')
-    loaded = command('ldd', binary, env=env)
-    require('not found' not in loaded, loaded)
-    for name in ('libphp.so', 'libphpx.so'):
-        match = re.search(rf'^\s*{re.escape(name)} => (.+) \(0x', loaded, re.M)
-        require(match, f'Expected shared ZTS build with {name}')
-        library = binary.parent / 'lib' / name
-        copy(Path(match[1]), library)
-        command('strip', '--strip-debug', library)
-        command('patchelf', '--set-rpath', '$ORIGIN', library)
-    command('patchelf', '--set-rpath', '$ORIGIN/lib', binary)
-    # PHPX resolves Zend symbols in the full process, not in a standalone DLL.
+    dynamic = command('readelf', '-d', binary, env=env)
+    for name in re.findall(r'\(NEEDED\).*?\[([^\]]+)\]', dynamic):
+        check_runtime_library(Path(name).name)
+    command('strip', '--strip-debug', binary)
+    if '(RUNPATH)' in dynamic or '(RPATH)' in dynamic:
+        command('patchelf', '--remove-rpath', binary)
     loaded = command('ldd', '-r', binary, env=env, stderr=subprocess.STDOUT)
     require('not found' not in loaded and 'undefined symbol' not in loaded, loaded)
     for line in loaded.splitlines():
         if ' => /' not in line:
             continue
         name, path = line.strip().split(' => ', 1)
+        check_runtime_library(name)
         path = Path(path.rsplit(' (', 1)[0]).resolve()
-        if name in ('libphp.so', 'libphpx.so'):
-            require(path == binary.parent / 'lib' / name, f'Wrong bundled runtime {line}')
-        else:
-            require(path.is_relative_to('/usr/lib') or path.is_relative_to('/lib'), f'Unbundled dependency {line}')
+        require(path.is_relative_to('/usr/lib') or path.is_relative_to('/lib'), f'Unbundled dependency {line}')
 
 
 def debian(stage, info, output):
@@ -103,11 +101,7 @@ StartupNotify=true
                "Description: TypePHP desktop environment manager\n")
     (work / 'debian/control').write_text(f'Source: {EXECUTABLE}\n\n' + control)
     (tree / 'DEBIAN').mkdir()
-    libs = sorted((app / 'lib').glob('*.so'))
-    # ldd -r above checks symbols with both private libraries loaded. Use
-    # dpkg-shlibdeps to compute package versions and report avoidable deps.
-    deps = command('dpkg-shlibdeps', '--warnings=2', '-O', '-l' + str(app / 'lib'), '-x' + EXECUTABLE,
-                   app / EXECUTABLE, *libs, cwd=work)
+    deps = command('dpkg-shlibdeps', '--warnings=2', '-O', app / EXECUTABLE, cwd=work)
     require(deps.startswith('shlibs:Depends=') and 'libwebkit2gtk-4.1' in deps and 'libgtk-3' in deps, f'Missing Debian dependencies {deps}')
     (tree / 'DEBIAN/control').write_text(control + 'Depends: ' + deps.split('=', 1)[1] + '\n')
     package = output.with_suffix('.deb')
@@ -120,15 +114,18 @@ StartupNotify=true
 
 def windows_runtime(binary, dirs, certificate):
     require(ARCH == 'x86_64', 'Windows requires the x64 SDK')
-    dirs = [ROOT / 'sdk/windows', *dirs]
-    for name in ('WebView2Loader.dll', 'phpx.dll', 'libmpdec++-4.0.1.dll', 'php8ts.dll'):
-        source = next((folder / name for folder in dirs if (folder / name).is_file()), None)
-        require(source, f'Missing {name}. Supply --runtime-dir for the matching SDK')
-        copy(source, binary.parent / name)
-    # Follow the import table, including PHP extensions' shared dependencies.
-    # Search the declared SDKs, app directory and system runtime only.
+    sdk = next((folder for folder in dirs if (folder / 'php8ts.dll').is_file()), None)
+    require(sdk is not None, 'Supply --runtime-dir pointing to the extracted TypePHP Compiler x64 ZTS SDK')
+    # Take the complete PHP ABI from one SDK. Never mix DLLs found on PATH.
+    loader = ROOT / 'sdk/windows/WebView2Loader.dll'
+    copy(loader, binary.parent / loader.name)
+    for name in ('php8ts.dll', 'phpx.dll', 'ext/php_swoole.dll'):
+        copy(sdk / name, binary.parent / name)
+    (binary.parent / 'php.ini').write_text('extension_dir="./ext/"\nextension=php_swoole.dll\n', encoding='ascii')
+    if (sdk / 'licenses').is_dir():
+        shutil.copytree(sdk / 'licenses', binary.parent / 'licenses/compiler')
     system32 = Path(os.environ['SystemRoot']) / 'System32'
-    pending = list(binary.parent.iterdir())
+    pending = [binary, *binary.parent.rglob('*.dll')]
     while pending:
         image = pending.pop()
         output = command('dumpbin', '/nologo', '/dependents', image)
@@ -136,7 +133,7 @@ def windows_runtime(binary, dirs, certificate):
             dest = binary.parent / name
             if dest.exists() or name.lower().startswith(('api-ms-', 'ext-ms-')):
                 continue
-            src = next((d / name for d in dirs if (d / name).is_file()), None)
+            src = next((d / name for d in (sdk, sdk / 'ext') if (d / name).is_file()), None)
             if src:
                 copy(src, dest)
                 pending.append(dest)
@@ -177,6 +174,7 @@ def mac_runtime(binary, source, info, dirs, identity):
             command('install_name_tool', '-id', '@loader_path/' + target.name, target)
         for line in lines[1 if target == binary else 2:]:
             dep = line.strip().split(' (compatibility version')[0]
+            check_runtime_library(Path(dep).name)
             if dep.startswith(('/usr/lib/', '/System/Library/')):
                 continue
             paths = [p / dep[7:] for p in search] if dep.startswith('@rpath/') else [resolve(dep)]
@@ -213,6 +211,7 @@ def publish(args, info):
     require(not args.certificate or SYSTEM == 'windows', '--certificate requires Windows')
     require(not args.notary_profile or (args.identity and args.identity != '-'), 'Notarization requires a signing identity')
     binary = args.binary.resolve(strict=True)
+    require(b'EMBEDDED_SELFTEST=' in binary.read_bytes(), 'Rebuild with embedded vendor and UI')
     require(b'TYPEPHP_RELEASE_INFO' in binary.read_bytes(), 'Rebuild this app before packaging')
     dest = args.output.resolve()
     dest.mkdir(parents=True, exist_ok=True)
@@ -226,6 +225,11 @@ def publish(args, info):
         shutil.copyfile(ROOT / 'LICENSE', notices / 'typephp-box.txt')
         shutil.copyfile(gui_sdk(ROOT) / 'LICENSE', notices / 'typephp-gui.txt')
         shutil.copyfile(ROOT / 'ui/vendor/LICENSE.jquery.txt', notices / 'jquery.txt')
+        if SYSTEM != 'windows':
+            require(args.php_source and args.phpx_source, 'Provide --php-source and --phpx-source for runtime notices')
+            for name, source in [('php', args.php_source), ('swoole', args.php_source / 'ext/swoole'),
+                                 ('phpx', args.phpx_source)]:
+                shutil.copyfile(source / 'LICENSE', notices / (name + '.txt'))
         if SYSTEM == 'linux':
             linux_runtime(exe)
         elif SYSTEM == 'windows':
@@ -269,6 +273,8 @@ def main():
     actions.add_argument('--binary', type=Path, help='Trusted native build of this checkout')
     parser.add_argument('--output', type=Path, default=ROOT / 'dist')
     parser.add_argument('--runtime-dir', action='append', type=Path, default=[])
+    parser.add_argument('--php-source', type=Path, help='Prepared php-src containing ext/swoole')
+    parser.add_argument('--phpx-source', type=Path, help='PHPX sources used by php-builder')
     parser.add_argument('--deb', action='store_true')
     parser.add_argument('--app', type=Path, help='Also export the .app to a new directory')
     parser.add_argument('--identity', help='macOS codesign identity (default ad hoc)')

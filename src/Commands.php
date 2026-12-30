@@ -1,7 +1,7 @@
 <?php
 
 /** Backend command routing. Business logic lives in TypePHP; OS-specific
- *  primitives are exposed through cpp/webview.stub.php as needed. */
+ *  primitives are exposed through TypePHP GUI as needed. */
 function typephp_route(ModuleId $id, array $payload): array
 {
     return match ($id) {
@@ -76,7 +76,7 @@ function typephp_cmd_overview(array $payload): array
 /** Scan all compiled PHP installations and marshal at the JSON boundary. */
 function typephp_cmd_php_list(array $payload = []): array
 {
-    $cached = typephp_cache_get('php_list', typephp_cache_force($payload) ? -1 : 300);
+    $cached = typephp_cache_get('php_list_v2', typephp_cache_force($payload) ? -1 : 300);
     if (count($cached) > 0) {
         return $cached;
     }
@@ -89,7 +89,7 @@ function typephp_cmd_php_list(array $payload = []): array
         'total' => count($items),
         'items' => $items,
     ];
-    typephp_cache_set('php_list', $result);
+    typephp_cache_set('php_list_v2', $result);
     return $result;
 }
 
@@ -99,6 +99,8 @@ function typephp_cmd_extension_list(PhpInstallation $install): array
     $items = typephp_extension_items($install);
     return [
         'install' => $install->name,
+        'install_path' => $install->path,
+        'managed' => $install->source !== PhpSource::System,
         'version' => $install->version,
         'ini_path' => $install->iniPath,
         'extension_dir' => $install->extensionDir,
@@ -118,6 +120,8 @@ function typephp_cmd_php_ini(PhpInstallation $install): array
     }
     return [
         'install' => $install->name,
+        'install_path' => $install->path,
+        'managed' => $install->source !== PhpSource::System,
         'version' => $install->version,
         'ini_path' => $install->iniPath,
         'files' => $files,
@@ -129,7 +133,7 @@ function typephp_cmd_php_ini(PhpInstallation $install): array
 /** Inspect PHP-FPM binaries, configs and running master processes. */
 function typephp_cmd_fpm_status(array $payload): array
 {
-    $key = 'fpm_status_v2:' . (string)($payload['path'] ?? '');
+    $key = 'fpm_status_v3:' . (string)($payload['path'] ?? '');
     $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 10);
     if (count($cached) > 0) {
         return $cached;
@@ -155,9 +159,10 @@ function typephp_cmd_fpm_status(array $payload): array
     }
     $result = $status->toPayload();
     $result['install_path'] = $install->path;
+    $result['managed'] = $install->source !== PhpSource::System;
     $result['installs'] = $all;
     $files = typephp_fpm_config_files($install, $status);
-    $configItems = typephp_config_items($files);
+    $configItems = typephp_config_items($files, true);
     $configFiles = [];
     foreach ($files as $file) {
         $configFiles[] = (string)$file;

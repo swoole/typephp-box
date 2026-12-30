@@ -77,7 +77,7 @@ def smoke(binary, info, gui=False):
 
         require(json.loads(probe('TYPEPHP_RELEASE_INFO')) == info, 'Binary metadata differs from release')
         output = probe('TYPEPHP_WEBVIEW_SELFTEST' if gui else 'TYPEPHP_IPC_SELFTEST')
-        required = ['NAV_SELFTEST=ok', 'CONTAINER_SELFTEST=ok', 'THREAD_SELFTEST=ok']
+        required = ['EMBEDDED_SELFTEST=ok', 'REGISTRY_SELFTEST=ok', 'NAV_SELFTEST=ok', 'CONTAINER_SELFTEST=ok', 'THREAD_SELFTEST=ok']
         if gui:
             required.append('WEBVIEW_SELFTEST=ok')
         require(all(marker in output.splitlines() for marker in required)

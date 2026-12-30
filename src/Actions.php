@@ -9,6 +9,7 @@ enum ActionId: string
     case PhpIniGet = 'phpini_get';
     case ExtensionToggle = 'extension_toggle';
     case PhpIniSet = 'phpini_set';
+    case ConfigRestore = 'config_restore';
     case ExtensionDetail = 'extension_detail';
     case FpmStart = 'fpm_start';
     case FpmStop = 'fpm_stop';
@@ -17,11 +18,14 @@ enum ActionId: string
 
 function typephp_route_action(ActionId $id, array $payload): array
 {
-    if ($id === ActionId::FpmStart || $id === ActionId::FpmStop) {
+    $service = $id === ActionId::FpmStart || $id === ActionId::FpmStop;
+    $write = $service || $id === ActionId::PhpIniSet || $id === ActionId::FpmConfigSet
+        || $id === ActionId::ExtensionToggle || $id === ActionId::ConfigRestore;
+    if ($write) {
         if (!isset($payload['path']) || !is_string($payload['path']) || $payload['path'] === '') {
             return ['ok' => false, 'error' => 'explicit PHP installation path required'];
         }
-        if (typephp_is_selftest()) {
+        if ($service && typephp_is_selftest()) {
             return ['ok' => false, 'error' => 'FPM control disabled during selftest'];
         }
     }
@@ -31,23 +35,27 @@ function typephp_route_action(ActionId $id, array $payload): array
         return ['error' => 'PHP installation not found'];
     }
 
+    if ($write && $install->source === PhpSource::System) {
+        return ['ok' => false, 'error' => 'config.readonly'];
+    }
     return match ($id) {
-        ActionId::PhpDetail => typephp_action_php_detail($install),
+        ActionId::PhpDetail => typephp_action_php_detail($install, typephp_cache_force($payload)),
         ActionId::ExtensionList => typephp_cmd_extension_list($install),
         ActionId::PhpIniGet => typephp_cmd_php_ini($install),
         ActionId::ExtensionToggle => typephp_action_extension_toggle($install, $payload),
-        ActionId::PhpIniSet => typephp_action_php_ini_set($install, $payload),
+        ActionId::PhpIniSet => typephp_action_config($install, $payload, false, false),
         ActionId::ExtensionDetail => typephp_action_extension_detail($install, $payload),
         ActionId::FpmStart => typephp_action_fpm_control($install, true),
         ActionId::FpmStop => typephp_action_fpm_control($install, false, (int)($payload['master_pid'] ?? 0)),
-        ActionId::FpmConfigSet => typephp_action_fpm_config_set($install, $payload),
+        ActionId::FpmConfigSet => typephp_action_config($install, $payload, true, false),
+        ActionId::ConfigRestore => typephp_action_config($install, $payload, ($payload['scope'] ?? '') === 'fpm', true),
     };
 }
 
-function typephp_action_php_detail(PhpInstallation $install): array
+function typephp_action_php_detail(PhpInstallation $install, bool $refresh): array
 {
     $key = 'php_detail:' . $install->path;
-    $cached = typephp_cache_get($key, 3600);
+    $cached = typephp_cache_get($key, $refresh ? -1 : 3600);
     if (count($cached) > 0) {
         return $cached;
     }
@@ -104,61 +112,43 @@ function typephp_action_php_detail(PhpInstallation $install): array
 function typephp_action_extension_toggle(PhpInstallation $install, array $payload): array
 {
     $name = isset($payload['name']) ? (string)$payload['name'] : '';
-    $enable = isset($payload['enable']) ? (bool)$payload['enable'] : false;
-    if ($name === '' || $install->iniPath === '') {
-        return ['ok' => false, 'error' => 'missing extension name or php.ini'];
-    }
-    $iniFile = $install->iniPath;
-    foreach (typephp_scan_ini_files($install) as $file) {
-        $content = (string)file_get_contents($file);
-        if (strpos($content, 'extension=' . $name) !== false) {
-            $iniFile = $file;
-            break;
+    if (!is_bool($payload['enable'] ?? null)) return ['ok' => false, 'error' => 'config.invalid'];
+    $enable = $payload['enable'];
+    $extensions = typephp_scan_extensions($install);
+    foreach ($extensions as $ext) {
+        if ($ext->name !== $name) continue;
+        if (!$ext->writable) return ['ok' => false, 'error' => 'config.readonly'];
+        if ($ext->source !== ($payload['file'] ?? '') || $ext->revision !== ($payload['revision'] ?? '')
+            || ($ext->state === ExtensionState::Enabled) === $enable) {
+            return ['ok' => false, 'error' => 'config.changed'];
         }
+        $result = typephp_extension_edit($ext->source, $name, $enable, $ext->revision);
+        if ($result['ok']) typephp_cache_clear_dynamic();
+        return $result;
     }
-    $changed = typephp_toggle_ini_extension($iniFile, $name, $enable);
-    if (!$changed) {
-        return ['ok' => false, 'error' => 'failed to update ' . $iniFile];
-    }
-    $items = typephp_extension_items($install);
-    typephp_cache_clear_dynamic();
-    return [
-        'ok' => true,
-        'name' => $name,
-        'enabled' => $enable,
-        'ini' => $iniFile,
-        'install' => $install->name,
-        'version' => $install->version,
-        'ini_path' => $install->iniPath,
-        'items' => $items,
-    ];
+    return ['ok' => false, 'error' => 'config.changed'];
 }
 
-function typephp_action_php_ini_set(PhpInstallation $install, array $payload): array
+function typephp_action_config(PhpInstallation $install, array $payload, bool $fpm, bool $restore): array
 {
-    $iniFile = isset($payload['file']) ? (string)$payload['file'] : $install->iniPath;
-    $key = isset($payload['key']) ? (string)$payload['key'] : '';
-    $value = isset($payload['value']) ? (string)$payload['value'] : '';
-    $allowed = false;
-    $files = typephp_scan_ini_files($install);
-    foreach ($files as $file) {
-        if ($file === $iniFile) {
-            $allowed = true;
-            break;
+    $file = (string)($payload['file'] ?? '');
+    if ($fpm) {
+        $files = typephp_fpm_config_files($install, typephp_probe_fpm($install, [], false));
+    } else {
+        $files = typephp_scan_ini_files($install);
+    }
+    foreach ($files as $candidate) {
+        if ($candidate !== $file) continue;
+        $result = $restore
+            ? typephp_config_restore($file, (string)($payload['revision'] ?? ''))
+            : typephp_config_edit($file, $payload, $fpm);
+        if ($result['ok']) {
+            typephp_cache_clear_dynamic();
+            $result['ini'] = $file;
         }
+        return $result;
     }
-    if (!$allowed || !typephp_set_php_ini_directive($iniFile, $key, $value)) {
-        return ['ok' => false, 'error' => 'invalid ini file, key or value'];
-    }
-    $items = typephp_config_items($files);
-    typephp_cache_clear_dynamic();
-    return [
-        'ok' => true,
-        'key' => $key,
-        'value' => $value,
-        'ini' => $iniFile,
-        'items' => $items,
-    ];
+    return ['ok' => false, 'error' => 'config.changed'];
 }
 
 /** Show `php --ri <extension>` output for one installation. */
@@ -242,6 +232,12 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $
                 'status' => $status->toPayload(),
             ];
         }
+        $check = escapeshellarg($status->fpmBinary) . ' -t -y ' . escapeshellarg($status->confPath) . ' 2>&1';
+        try {
+            typephp_inventory_output(typephp_timeout_cmd('8s', $check));
+        } catch (Throwable $error) {
+            return ['ok' => false, 'error' => 'FPM configuration check failed', 'output' => $error->getMessage()];
+        }
         $cmd = escapeshellarg($status->fpmBinary) . ' -y ' . escapeshellarg($status->confPath) . ' -D 2>&1';
         $output = trim(typephp_shell_exec($cmd));
     } else {
@@ -252,7 +248,7 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $
                 'status' => $status->toPayload(),
             ];
         }
-        if ($expectedPid !== 0 && $expectedPid !== $status->masterPid) {
+        if ($expectedPid <= 1 || $expectedPid !== $status->masterPid) {
             return ['ok' => false, 'error' => 'PHP-FPM master changed, refresh before stopping'];
         }
         // Re-read immediately before signalling. Never follow a replacement master.
@@ -277,33 +273,5 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $
         'action' => $start ? 'start' : 'stop',
         'output' => $output,
         'status' => $updated->toPayload(),
-    ];
-}
-
-/** Set one directive in a whitelisted php-fpm.conf or pool conf file. */
-function typephp_action_fpm_config_set(PhpInstallation $install, array $payload): array
-{
-    $file = isset($payload['file']) ? (string)$payload['file'] : '';
-    $key = isset($payload['key']) ? (string)$payload['key'] : '';
-    $value = isset($payload['value']) ? (string)$payload['value'] : '';
-    $allowed = false;
-    $files = typephp_fpm_config_files($install, typephp_probe_fpm($install, [], false));
-    foreach ($files as $candidate) {
-        if ((string)$candidate === $file) {
-            $allowed = true;
-            break;
-        }
-    }
-    if (!$allowed || !typephp_set_fpm_directive($file, $key, $value)) {
-        return ['ok' => false, 'error' => 'invalid FPM config file, key or value'];
-    }
-    $items = typephp_config_items($files);
-    typephp_cache_clear_dynamic();
-    return [
-        'ok' => true,
-        'key' => $key,
-        'value' => $value,
-        'file' => $file,
-        'items' => $items,
     ];
 }

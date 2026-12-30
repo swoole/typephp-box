@@ -32,7 +32,7 @@ def test(output, gui):
         installer = Releases(managed)
         installer.install(portable, digest(portable))
         exe, _ = installer.checked(info['version'])
-        for name in ('typephp-box', 'typephp-gui', 'jquery'):
+        for name in ('typephp-box', 'typephp-gui', 'jquery', 'php', 'swoole', 'phpx'):
             require((exe.parent / 'licenses' / (name + '.txt')).stat().st_size > 0, 'Missing notice ' + name)
         if gui:
             smoke(exe, info, gui=True)
@@ -85,13 +85,14 @@ def test(output, gui):
         launcher = target / 'usr/bin' / EXECUTABLE
         require(launcher.resolve().is_relative_to(target), 'Launcher points outside installation')
         require(digest(launcher) == digest(exe), 'Binary differs between packages')
-        for name in ('typephp-box', 'typephp-gui', 'jquery'):
+        for name in ('typephp-box', 'typephp-gui', 'jquery', 'php', 'swoole', 'phpx'):
             notice = Path('licenses') / (name + '.txt')
             require(digest(exe.parent / notice) == digest(launcher.resolve().parent / notice),
                     'License differs between packages')
-        for lib in ['libphp.so', 'libphpx.so']:
-            require(digest(exe.parent / 'lib' / lib) == digest(launcher.resolve().parent / 'lib' / lib),
-                    'Runtime differs between packages')
+        for root in (exe.parent, launcher.resolve().parent):
+            require(not (root / 'lib').exists(), 'Unexpected bundled runtime')
+            require(not (root / 'vendor').exists() and not (root / 'ui').exists(), 'Loose assets')
+            require(not list(root.rglob('*.so*')), 'Shared library in package')
         smoke(launcher, info, gui=gui)
         apply('--purge', EXECUTABLE)
         require(not launcher.is_symlink() and not (target / 'usr/lib' / EXECUTABLE).exists(),

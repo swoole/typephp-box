@@ -119,11 +119,11 @@ function typephp_ipc_selftest(): bool
         3 => ['extension_list', []],
         4 => ['php_detail', []],
         5 => ['phpini_get', []],
-        6 => ['phpini_set', ['file' => $ini, 'key' => 'memory_limit', 'value' => '256M']],
+        6 => ['phpini_set', ['path' => $home, 'file' => $ini, 'line' => 1, 'revision' => typephp_config_revision($ini), 'key' => 'memory_limit', 'value' => '256M']],
         9 => ['fpm_status', []],
         10 => ['nginx_status', []],
         11 => ['runtimes', []],
-        12 => ['fpm_config_set', ['file' => $conf, 'key' => 'pm.max_children', 'value' => '5']],
+        12 => ['fpm_config_set', ['path' => $home, 'file' => $conf, 'line' => 1, 'revision' => typephp_config_revision($conf), 'key' => 'pm.max_children', 'value' => '5']],
         13 => ['extension_detail', ['name' => 'swoole_loader']],
         14 => ['fpm_start', []],
         15 => ['logs', []],
@@ -206,12 +206,9 @@ function typephp_ipc_selftest(): bool
             $pass = typephp_selftest_wait($data['result'], (string)$case[1]['kind'], $detail);
         }
         if ($pass && $id === 6) {
-            $pass = typephp_set_php_ini_directive($ini, 'max_execution_time', '60')
-                && typephp_set_php_ini_directive($ini, 'opcache.enable', '1');
-            $written = (string)file_get_contents($ini);
-            $pass = $pass && strpos($written, "memory_limit = 256M\n") === 0
-                && strpos($written, "\nmax_execution_time = 60\n") !== false
-                && strpos($written, "\nopcache.enable = 1\n") !== false;
+            $edit = typephp_config_edit($ini, ['line' => 2, 'revision' => typephp_config_revision($ini),
+                'key' => 'max_execution_time', 'value' => '60'], false);
+            $pass = $edit['ok'] && file_get_contents($ini) === "memory_limit = 256M\nmax_execution_time = 60\n";
         }
         if ($pass && $id === 12) {
             $pass = strpos((string)file_get_contents($conf), 'pm.max_children = 5') !== false;
@@ -224,7 +221,12 @@ function typephp_ipc_selftest(): bool
     }
     $assets = typephp_asset_read('ui/style.css') !== '' && typephp_asset_read('ui/assets/logo.png') !== ''
         && typephp_asset_read('ui/vendor/jquery.min.js') !== '' && typephp_tray_icon_bytes() !== ''
-        && typephp_asset_read('../src/main.php') === '';
+        && typephp_asset_read('../src/main.php') === ''
+        && is_file(__DIR__ . '/../vendor/autoload.php')
+        && is_file(__DIR__ . '/../vendor/composer/installed.php')
+        && is_file(__DIR__ . '/../vendor/swoole/typephp-gui/framework/core/Registry.php')
+        && is_file(__DIR__ . '/../composer.lock');
+    echo 'EMBEDDED_SELFTEST=' . ($assets ? 'ok' : 'fail') . "\n";
     echo 'IPC_SELFTEST=ok=' . $ok . ' failed=' . count($failures) . ' asset=' . ($assets ? 'ok' : 'fail')
         . ' errors=' . implode(' | ', $failures) . "\n";
     return $assets && count($failures) === 0;
@@ -451,7 +453,7 @@ function typephp_run_selftests(): bool
         $ok = false;
     }
     typephp_async_cleanup_all();
-    foreach (['/.typephp/box/cache', '/.typephp/box', '/.typephp', '/etc', '/conf.d', '/ext', ''] as $suffix) {
+    foreach (['/.typephp/box/backups', '/.typephp/box/cache', '/.typephp/box', '/.typephp', '/etc', '/conf.d', '/ext', ''] as $suffix) {
         $dir = $home . $suffix;
         if (!is_dir($dir)) {
             continue;

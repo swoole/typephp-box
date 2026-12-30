@@ -1,6 +1,27 @@
 (function () {
   // [zh-CN, English] pairs; applyLang() updates both static DOM nodes and views.
   var I18N = {
+    'config.readonly': ['只读', 'Read-only'],
+    'config.system': ['系统包由操作系统管理。CLI 与 FPM 配置分开显示，仅供查看。', 'System package. CLI and FPM settings are separate and read-only.'],
+    'config.changed': ['文件或 PHP 安装已变化，请刷新后重试。', 'The file or PHP installation changed. Refresh and try again.'],
+    'config.write_failed': ['写入失败，原文件已保留。请检查目录权限和可用空间。', 'Write failed. Original kept. Check permissions and disk space.'],
+    'config.backup_failed': ['无法创建或读取备份，已取消修改。', 'Cannot create or read backup. Change canceled.'],
+    'config.invalid': ['配置项或值无效。请检查输入。', 'Invalid directive or value. Check your input.'],
+    'config.duplicate': ['多处启用，请先检查配置', 'Multiple active declarations'],
+    'config.confirm': ['确认修改配置', 'Confirm configuration change'],
+    'config.undo': ['撤销上次修改', 'Undo last change'],
+    'config.restored': ['已恢复原文件', 'Original restored'],
+    'config.restart': ['配置已保存。已运行的服务需要重新加载配置。', 'Saved. Running services must reload their configuration.'],
+    'config.empty': ['未找到可读配置项，请检查所选版本的配置路径。', 'No readable directives. Check the configuration path for this version.'],
+    'php.selection_failed': ['当前选择未能保存，重启后需要重新选择。', 'Selection could not be saved. Select again after restart.'],
+    'php.missing': ['原 PHP 安装已不可用，请重新选择。', 'The previous PHP installation is unavailable. Choose another one.'],
+    'php.none': ['未发现 PHP。请检查系统 PHP、/opt、phpbrew、Homebrew 或 Windows PHP 目录后重新扫描。', 'No PHP found. Check system PHP, /opt, phpbrew, Homebrew or Windows PHP folders and rescan.'],
+    'php.rescan': ['重新扫描', 'Rescan'],
+    'project.php': ['项目 PHP', 'Project PHP'],
+    'project.unbound': ['未关联', 'Unassigned'],
+    'project.inspect': ['查看此版本', 'Inspect PHP'],
+    'project.php_hint': ['仅用于 Box 内查看，不修改系统 PATH 或项目文件。', 'Used in Box only. System PATH and project files stay unchanged.'],
+    'fpm.confirm': ['确认操作此 PHP-FPM 实例', 'Confirm action on this PHP-FPM instance'],
     'lang.toggle': ['EN', '中文'],
     'theme.dark': ['暗黑', 'Dark'],
     'theme.light': ['明亮', 'Light'],
@@ -55,14 +76,14 @@
     'detail.overview': ['基本信息', 'Overview'],
     'common.refresh': ['刷新', 'Refresh'],
     'common.details': ['详情', 'Details'],
-    'common.save': ['Save', 'Save'],
+    'common.save': ['保存', 'Save'],
     'common.cancel': ['取消', 'Cancel'],
-    'common.edit': ['Edit', 'Edit'],
-    'common.start': ['Start', 'Start'],
-    'common.stop': ['Stop', 'Stop'],
+    'common.edit': ['编辑', 'Edit'],
+    'common.start': ['启动', 'Start'],
+    'common.stop': ['停止', 'Stop'],
     'common.restart': ['Restart', 'Restart'],
-    'common.enable': ['Enable', 'Enable'],
-    'common.disable': ['Disable', 'Disable'],
+    'common.enable': ['启用', 'Enable'],
+    'common.disable': ['禁用', 'Disable'],
     'common.remove': ['Remove', 'Remove'],
     'common.install': ['Install', 'Install'],
     'common.upgrade': ['Upgrade', 'Upgrade'],
@@ -73,23 +94,23 @@
     'common.error': ['错误', 'Error'],
     'common.empty': ['暂无数据', 'No data'],
     'common.search_placeholder': ['搜索…', 'Search…'],
-    'common.enabled': ['Enabled', 'Enabled'],
-    'common.disabled': ['Disabled', 'Disabled'],
-    'common.active': ['Active', 'Active'],
-    'common.commented': ['Commented', 'Commented'],
-    'common.running': ['Running', 'Running'],
-    'common.stopped': ['Stopped', 'Stopped'],
+    'common.enabled': ['已启用', 'Enabled'],
+    'common.disabled': ['已禁用', 'Disabled'],
+    'common.active': ['已启用', 'Active'],
+    'common.commented': ['已注释', 'Commented'],
+    'common.running': ['运行中', 'Running'],
+    'common.stopped': ['已停止', 'Stopped'],
     'common.yes': ['yes', 'yes'],
     'common.no': ['no', 'no'],
     'common.lines': ['{n} 行', '{n} lines'],
     'common.master_pid': ['Master PID', 'Master PID'],
     'common.config_test': ['Config Test', 'Config Test'],
-    'common.directive': ['Directive', 'Directive'],
-    'common.value': ['Value', 'Value'],
-    'common.state': ['State', 'State'],
-    'common.source': ['Source', 'Source'],
-    'common.action': ['Action', 'Action'],
-    'common.path': ['Path', 'Path'],
+    'common.directive': ['配置项', 'Directive'],
+    'common.value': ['值', 'Value'],
+    'common.state': ['状态', 'State'],
+    'common.source': ['来源', 'Source'],
+    'common.action': ['操作', 'Action'],
+    'common.path': ['路径', 'Path'],
     'common.version': ['Version', 'Version'],
     'common.name': ['Name', 'Name'],
     'common.package': ['Package', 'Package'],
@@ -296,6 +317,7 @@
   var iniData = null;
   var iniFilter = '';
   var iniEditing = '';
+  var lastEdit = null;
   var fpmData = null;
   var fpmFilter = '';
   var fpmEditing = '';
@@ -685,7 +707,7 @@
   function runJob(slot, kind, args, done, failed) {
     abandonJob(slot);
     var job = {id: '', timer: null, pending: false, errors: 0, cancel: false,
-      write: /^project_(add|remove|refresh)$/.test(kind)};
+      write: /^project_(add|remove|refresh|php)$/.test(kind)};
     jobs[slot] = job;
     function alive() { return jobs[slot] === job; }
     function finish(error, value) {
@@ -761,7 +783,13 @@
   }
 
   function updateSelector() {
-    if (!selector || !installs.length) return;
+    if (!selector) return;
+    if (!installs.length) {
+      selector.innerHTML = '';
+      selector.disabled = true;
+      return;
+    }
+    selector.disabled = false;
     selector.innerHTML = installs.map(function (it) {
       return '<option value="' + esc(it.path) + '"' +
         (it.path === selectedPath ? ' selected' : '') + '>' +
@@ -770,10 +798,14 @@
   }
 
   function selectInstall(path) {
+    var changed = selectedPath !== path;
     selectedPath = path;
     updateSelector();
     syncDetailTabs(current);
-    invoke('selection_set', {path: path}).catch(function () {});
+    if (!changed || !path) return;
+    overviewCache = null;
+    function warn() { if (selectedPath === path) showActionError(t('php.selection_failed')); }
+    invoke('selection_set', {path: path}).then(function (r) { if (!r.ok) warn(); }, warn);
   }
 
   function syncInstallSelect(cmd) {
@@ -951,7 +983,15 @@
     for (var i = 0; i < installs.length; i++) {
       if (installs[i].path === selectedPath) { found = true; break; }
     }
-    if (!found && installs.length) selectInstall(installs[0].path);
+    if (!found && selectedPath) {
+      showActionError(t('php.missing'));
+      selectedPath = '';
+    }
+    if (!installs.length) {
+      updateSelector();
+      return emptyState(t('php.none'), 'php') + btn('refresh', t('php.rescan'), ' data-php-rescan="1"');
+    }
+    if (!found) selectInstall(installs[0].path);
     else updateSelector();
     var needle = phpListFilter.toLowerCase();
     var items = installs.slice().sort(function (a, b) {
@@ -969,7 +1009,7 @@
         '<td><strong>' + esc(it.version) + '</strong><br><span class="path">' + esc(it.name) + '</span></td>' +
         '<td class="path" title="' + esc(it.path) + '">' + esc(it.path) + '</td>' +
         '<td>' + traits + '</td>' +
-        '<td>' + esc(it.source_label) + '</td>' +
+        '<td>' + esc(it.source_label) + (it.managed === false ? ' · ' + t('config.readonly') : '') + '</td>' +
         '<td class="num">' + it.extension_count + '</td>' +
         '<td class="action">' + btn('fileinfo', t('common.details'), ' data-php-detail="' + esc(it.path) + '"') + '</td>' +
         '</tr>';
@@ -1001,11 +1041,12 @@
         '<td>' + badge(on, on ? t('common.enabled') : t('common.disabled'), on ? 'on' : 'info') + '</td>' +
         '<td>' + (it.zend ? 'zend_extension' : 'extension') + '</td>' +
         '<td class="path" title="' + esc(it.source) + '">' + esc(it.source || '-') + '</td>' +
-        '<td>' + btn(on ? 'stop' : 'play', on ? t('common.disable') : t('common.enable'),
-          ' data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '"') + '</td>' +
+        '<td>' + (it.ambiguous ? t('config.duplicate') : !it.writable || data.managed === false
+          ? t('config.readonly') : btn(on ? 'stop' : 'play', on ? t('common.disable') : t('common.enable'),
+          ' data-ext="' + esc(it.name) + '" data-enable="' + (!on) + '"')) + '</td>' +
         '</tr>';
     }).join('');
-    return '<div class="list-toolbar"><div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+    return configNotice(data, 'php') + '<div class="list-toolbar"><div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       t('ext.summary', {n: items.length, t: (data.items || []).length}) + esc(data.ini_path || '-') + '</div>' +
       listSearchBox(extensionsFilter, t('ext.filter'), 'data-extensions-search="1"') + '</div>' +
       (rows ? '<table><thead><tr>' +
@@ -1041,9 +1082,36 @@
     return '<table class="detail">' + rows + '</table>';
   }
 
+  function configNotice(data, scope) {
+    if (data.managed === false) return '<div class="summary">' + t('config.system') + '</div>';
+    if (!lastEdit || lastEdit.path !== data.install_path || lastEdit.scope !== scope) return '';
+    return '<div class="summary">' + esc(lastEdit.file) + ' ' +
+      btn('goback', t('config.undo'), ' data-config-undo="1"') + '</div>';
+  }
+
+  function directiveId(it) { return it.source + ':' + it.line; }
+
+  function configRow(it, mode, editing, managed) {
+    var id = directiveId(it);
+    var attr = ' data-' + mode + '-';
+    var edit = managed && it.writable && editing === id;
+    var value = edit ? '<input class="ini-input"' + attr + 'input="1" value="' + esc(it.value) + '">'
+      : '<code>' + esc(it.value) + '</code>';
+    var action = !managed || !it.writable ? t('config.readonly') : edit
+      ? btn('save', t('common.save'), attr + 'save="' + esc(id) + '"') + ' ' +
+        btn('close', t('common.cancel'), attr + 'cancel="1"')
+      : btn('edit', t('common.edit'), attr + 'edit="' + esc(id) + '"');
+    return '<tr><td>' + (it.section ? '<span class="path">[' + esc(it.section) + ']</span><br>' : '') +
+      '<strong>' + esc(it.key) + '</strong></td><td>' + value + '</td><td>' +
+      badge(it.active, it.active ? t('common.active') : t('common.commented'), it.active ? 'on' : 'info') +
+      '</td><td class="path" title="' + esc(it.source) + '">' + esc(it.source.split(/[\\/]/).pop()) +
+      ':' + it.line + '</td><td class="action">' + action + '</td></tr>';
+  }
+
   function renderPhpIni(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var items = (data.items || []).filter(function (it) {
+    if (!data.items || !data.items.length) return emptyState(t('config.empty'), 'config');
+    var items = data.items.filter(function (it) {
       if (!iniFilter) return true;
       var needle = iniFilter.toLowerCase();
       return it.key.toLowerCase().indexOf(needle) >= 0 || String(it.value).toLowerCase().indexOf(needle) >= 0;
@@ -1051,23 +1119,9 @@
       return a.key.localeCompare(b.key);
     });
     var rows = items.map(function (it) {
-      var editing = iniEditing === it.key;
-      var valueCell = editing
-        ? '<input class="ini-input" data-ini-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
-        : '<code>' + esc(it.value) + '</code>';
-      var actionCell = editing
-        ? btn('save', t('common.save'), ' data-ini-save="' + esc(it.key) + '"') + ' ' +
-          btn('close', t('common.cancel'), ' data-ini-cancel="1"')
-        : btn('edit', t('common.edit'), ' data-ini-edit="' + esc(it.key) + '"');
-      return '<tr data-source="' + esc(it.source || '') + '">' +
-        '<td><strong>' + esc(it.key) + '</strong></td>' +
-        '<td>' + valueCell + '</td>' +
-        '<td>' + badge(it.active, it.active ? t('common.active') : t('common.commented'), it.active ? 'on' : 'info') + '</td>' +
-        '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
-        '<td class="action">' + actionCell + '</td>' +
-        '</tr>';
+      return configRow(it, 'ini', iniEditing, data.managed !== false);
     }).join('');
-    return '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
+    return configNotice(data, 'php') + '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       t('ini.summary', {n: items.length}) + esc(data.ini_path || '-') +
       ' <input class="ini-search" data-ini-search="1" placeholder="' + t('ini.filter') + '" value="' + esc(iniFilter) + '"></div>' +
       '<table><thead><tr>' +
@@ -1081,7 +1135,7 @@
     var controls = '';
     if (data.ambiguous) {
       controls = esc(t('fpm.ambiguous'));
-    } else if (data.fpm_binary && data.conf_path && data.install_path) {
+    } else if (data.managed !== false && data.fpm_binary && data.conf_path && data.install_path) {
       controls = data.running
         ? btn('stop', t('common.stop'), target + ' data-fpm-stop="' + data.master_pid + '"')
         : btn('play', t('common.start'), target + ' data-fpm-start="1"');
@@ -1118,21 +1172,7 @@
       return it.key.toLowerCase().indexOf(needle) >= 0 || String(it.value).toLowerCase().indexOf(needle) >= 0;
     }).sort(function (a, b) { return a.key.localeCompare(b.key); });
     var cfgRows = cfgItems.map(function (it) {
-      var editing = fpmEditing === it.key;
-      var valueCell = editing
-        ? '<input class="ini-input" data-fpm-input="' + esc(it.key) + '" value="' + esc(it.value) + '">'
-        : '<code>' + esc(it.value) + '</code>';
-      var actionCell = editing
-        ? btn('save', t('common.save'), ' data-fpm-save="' + esc(it.key) + '"') + ' ' +
-          btn('close', t('common.cancel'), ' data-fpm-cancel="1"')
-        : btn('edit', t('common.edit'), ' data-fpm-edit="' + esc(it.key) + '"');
-      return '<tr data-source="' + esc(it.source || '') + '">' +
-        '<td><strong>' + esc(it.key) + '</strong></td>' +
-        '<td>' + valueCell + '</td>' +
-        '<td>' + badge(it.active, it.active ? t('common.active') : t('common.commented'), it.active ? 'on' : 'info') + '</td>' +
-        '<td class="path" title="' + esc(it.source) + '">' + esc(it.source ? it.source.split('/').pop() : '-') + ':' + it.line + '</td>' +
-        '<td class="action">' + actionCell + '</td>' +
-        '</tr>';
+      return configRow(it, 'fpm', fpmEditing, data.managed !== false);
     }).join('');
     var cfgSection = data.config_items
       ? '<div class="summary">' + t('fpm.cfg', {n: cfgItems.length}) +
@@ -1140,7 +1180,7 @@
         '<table><thead><tr><th>' + t('common.directive') + '</th><th>' + t('common.value') + '</th><th>' + t('common.state') + '</th><th>' + t('common.source') + '</th><th>' + t('common.action') + '</th></tr></thead><tbody>' +
         cfgRows + '</tbody></table>'
       : '';
-    return summary + '<table class="detail">' + detailRows + '</table>' +
+    return configNotice(data, 'fpm') + summary + '<table class="detail">' + detailRows + '</table>' +
       '<div class="summary">' + t('fpm.installs') + '</div>' +
       '<table><thead><tr><th>Install</th><th>PHP</th><th>' + t('common.state') + '</th><th>' + t('common.master_pid') + '</th><th>' + t('common.binary') + '</th></tr></thead><tbody>' +
       installRows + '</tbody></table>' + cfgSection;
@@ -1546,6 +1586,22 @@
     }).join('');
   }
 
+  function projectPhp(it) {
+    var binding = it.php_path || '';
+    var found = installs.some(function (item) { return item.path === binding; });
+    var options = '<option value="">' + t('project.unbound') + '</option>';
+    if (binding && !found) options += '<option disabled selected>' + esc(binding) + '</option>';
+    installs.forEach(function (item) {
+      options += '<option value="' + esc(item.path) + '"' + (item.path === binding ? ' selected' : '') +
+        '>' + esc(item.version + ' · ' + item.path) + '</option>';
+    });
+    return '<div class="summary"><label>' + t('project.php') +
+      ' <select data-project-php="1">' + options + '</select></label> ' +
+      btn('save', t('common.save'), ' data-project-bind="' + esc(it.path) + '"') + ' ' +
+      (found ? btn('php', t('project.inspect'), ' data-project-inspect="' + esc(binding) + '"')
+        : binding ? t('php.missing') : '') + '<br><span class="path">' + t('project.php_hint') + '</span></div>';
+  }
+
   function renderProjectDetailPage(it) {
     if (!it) return emptyState(t('project.empty'), 'code');
     var languages = (it.languages || []).map(function (l) {
@@ -1598,7 +1654,7 @@
       '<div class="summary detail-header">' + (renderProjectBadges(it) || icon('code', 'table-icon')) +
       '<strong>' + esc(it.name) + '</strong> · <span class="path">' + safePath + '</span> · ' +
       t('project.stats', {n: (it.stats || {}).files_scanned || 0}) + '</div>' +
-      (languages ? '<table><thead><tr><th>' + t('project.languages') +
+      projectPhp(it) + (languages ? '<table><thead><tr><th>' + t('project.languages') +
         '</th><th>' + t('project.files') + '</th><th>' + t('project.share') +
         '</th></tr></thead><tbody>' + languages + '</tbody></table>' : '') +
       (env ? '<div class="summary">' + t('project.env') + ': ' + env + '</div>' : '') +
@@ -1744,6 +1800,7 @@
 
   function load(cmd, force) {
     var version = ++pageVersion;
+    iniEditing = fpmEditing = '';
     Object.keys(jobs).forEach(function (slot) {
       if (slot !== 'warmup' || cmd === 'app_info' || cmd === 'runtimes') abandonJob(slot);
     });
@@ -1944,8 +2001,45 @@
     }
   });
 
+  function confirmChange(button, command, args, message, scope) {
+    var version = pageVersion;
+    function valid() { return version === pageVersion && args.path && args.path === selectedPath; }
+    if (!valid()) return showActionError(t('config.changed'));
+    button.disabled = true;
+    window.typephp.dialog.confirm({title: t(scope ? 'config.confirm' : 'fpm.confirm'), message: message})
+      .then(function (reply) {
+        if (!valid() || !reply || !reply.confirmed) return;
+        return invoke(command, args).then(function (res) {
+          if (!res.ok) throw new Error((res.error || t('common.error')) + (res.output ? '\n' + res.output : ''));
+          if (command === 'config_restore') lastEdit = null;
+          else if (scope && res.changed) {
+            lastEdit = {path: args.path, file: res.file, scope: scope, revision: res.revision};
+          }
+          overviewCache = null;
+          if (!valid()) return;
+          if (scope) showToast(t(command === 'config_restore' ? 'config.restored' : 'config.restart'), 'ok');
+          load(current, true);
+        });
+      }).catch(function (err) { if (valid()) showActionError(err.message); })
+      .then(function () { button.disabled = false; });
+  }
+
+  function saveDirective(button, fpm) {
+    var mode = fpm ? 'fpm' : 'ini';
+    var data = fpm ? fpmData : iniData;
+    var id = button.getAttribute('data-' + mode + '-save');
+    var item = (fpm ? data.config_items : data.items).find(function (it) { return directiveId(it) === id; });
+    var input = button.closest('tr').querySelector('input[data-' + mode + '-input]');
+    if (!item || !input) return showActionError(t('config.changed'));
+    var args = {path: data.install_path, file: item.source, key: item.key, revision: item.revision,
+      line: item.line, value: input.value};
+    confirmChange(button, fpm ? 'fpm_config_set' : 'phpini_set', args, id + '\n' +
+      (item.section ? '[' + item.section + '] ' : '') + item.key + '\n' +
+      (item.active ? '' : '; ') + item.value + ' → ' + args.value, fpm ? 'fpm' : 'php');
+  }
+
   function showActionError(msg) {
-    showToast(msg, 'error');
+    showToast(Object.prototype.hasOwnProperty.call(I18N, msg) ? t(msg) : msg, 'error');
   }
 
   function rerenderDatabases() {
@@ -2066,6 +2160,28 @@
       else select(cmdBtn.getAttribute('data-cmd'));
       return;
     }
+    var bindPhp = e.target.closest('button[data-project-bind]');
+    if (bindPhp) {
+      var phpSelect = panel.querySelector('select[data-project-php]');
+      if (!phpSelect || phpSelect.options[phpSelect.selectedIndex].disabled) return showActionError(t('php.missing'));
+      bindPhp.disabled = true;
+      runJob('project', 'project_php', {path: bindPhp.getAttribute('data-project-bind'), php_path: phpSelect.value},
+        function (res) {
+          bindPhp.disabled = false;
+          if (!res.ok) return showActionError(res.error);
+          projectsData = res;
+          rerenderProjects();
+          showToast(t('toast.saved'), 'ok');
+        }, function (err) { bindPhp.disabled = false; showActionError(err.message); });
+      return;
+    }
+    var inspectPhp = e.target.closest('button[data-project-inspect]');
+    if (inspectPhp) {
+      selectInstall(inspectPhp.getAttribute('data-project-inspect'));
+      select('php_detail', t('nav.php_list'));
+      return;
+    }
+    if (e.target.closest('button[data-php-rescan]')) { load('php_list', true); return; }
     if (e.target.closest('button[data-project-add-open]')) {
       projectFormOpen = true;
       projectForm = {name: '', path: '', nameTouched: false};
@@ -2561,19 +2677,14 @@
       }
       var fpmTarget = {path: fpmPath};
       if (!isStart) fpmTarget.master_pid = Number(fpmBtn.getAttribute('data-fpm-stop'));
-      fpmBtn.disabled = true;
-      invoke(isStart ? 'fpm_start' : 'fpm_stop', fpmTarget).then(function (res) {
-        fpmBtn.disabled = false;
-        if (res.ok) {
-          if (current === 'fpm_status' && selectedPath === fpmPath) load('fpm_status', true);
-        } else {
-          showActionError((res.error || 'fpm control failed') +
-            (res.output ? '\n' + res.output : ''));
-        }
-      }, function (err) {
-        fpmBtn.disabled = false;
-        showActionError(err.message);
-      });
+      confirmChange(fpmBtn, isStart ? 'fpm_start' : 'fpm_stop', fpmTarget,
+        t(isStart ? 'common.start' : 'common.stop') + ' · ' + fpmPath + '\n' + fpmData.conf_path +
+        (isStart ? '' : '\nPID ' + fpmTarget.master_pid), '');
+      return;
+    }
+    var undo = e.target.closest('button[data-config-undo]');
+    if (undo && lastEdit) {
+      confirmChange(undo, 'config_restore', lastEdit, t('config.undo') + '\n' + lastEdit.file, lastEdit.scope);
       return;
     }
     var fpmEdit = e.target.closest('button[data-fpm-edit]');
@@ -2590,28 +2701,7 @@
       return;
     }
     var fpmSave = e.target.closest('button[data-fpm-save]');
-    if (fpmSave) {
-      var fkey = fpmSave.getAttribute('data-fpm-save');
-      var frow = fpmSave.closest('tr');
-      var finput = panel.querySelector('input[data-fpm-input]');
-      var fp = payload();
-      fp.file = frow ? frow.getAttribute('data-source') : '';
-      fp.key = fkey;
-      fp.value = finput ? finput.value : '';
-      fpmSave.disabled = true;
-      invoke('fpm_config_set', fp).then(function (res) {
-        fpmEditing = '';
-        if (res.ok && fpmData) {
-          showToast(t('toast.saved'), 'ok');
-          panel.innerHTML = renderFpm(Object.assign({}, fpmData, {config_items: res.items}));
-        } else {
-          showActionError(res.error || 'FPM config update failed');
-        }
-      }, function (err) {
-        showActionError(err.message);
-      });
-      return;
-    }
+    if (fpmSave) { saveDirective(fpmSave, true); return; }
     var edit = e.target.closest('button[data-ini-edit]');
     if (edit) {
       iniEditing = edit.getAttribute('data-ini-edit');
@@ -2626,46 +2716,16 @@
       return;
     }
     var save = e.target.closest('button[data-ini-save]');
-    if (save) {
-      var key = save.getAttribute('data-ini-save');
-      var row = save.closest('tr');
-      var inputEl = panel.querySelector('input[data-ini-input]');
-      var p = payload();
-      p.file = row ? row.getAttribute('data-source') : '';
-      p.key = key;
-      p.value = inputEl ? inputEl.value : '';
-      save.disabled = true;
-      invoke('phpini_set', p).then(function (res) {
-        iniEditing = '';
-        if (res.ok) {
-          showToast(t('toast.saved'), 'ok');
-          panel.innerHTML = renderPhpIni(Object.assign({}, iniData, {items: res.items, ini_path: res.ini}));
-        } else {
-          showActionError(res.error || 'update failed');
-        }
-      }, function (err) {
-        showActionError(err.message);
-      });
-      return;
-    }
+    if (save) { saveDirective(save, false); return; }
     var toggle = e.target.closest('button[data-ext]');
     if (toggle) {
       var name = toggle.getAttribute('data-ext');
       var enable = toggle.getAttribute('data-enable') === 'true';
-      var p = payload();
-      p.name = name;
-      p.enable = enable;
-      toggle.disabled = true;
-      invoke('extension_toggle', p).then(function (res) {
-        if (res.ok) {
-          showToast(t('toast.ext_updated'), 'ok');
-          panel.innerHTML = renderExtensions({install: res.install, items: res.items});
-        } else {
-          showActionError(res.error || 'toggle failed');
-        }
-      }, function (err) {
-        showActionError(err.message);
-      });
+      var ext = extensionsData.items.find(function (item) { return item.name === name; });
+      if (!ext) return showActionError(t('config.changed'));
+      confirmChange(toggle, 'extension_toggle', {path: extensionsData.install_path, name: name,
+        enable: enable, file: ext.source, revision: ext.revision},
+        t(enable ? 'common.enable' : 'common.disable') + ' · ' + name + '\n' + ext.source, 'php');
       return;
     }
     var phpDetail = e.target.closest('button[data-php-detail]');

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+jobs=$(nproc)
+export TYPEPHP_DEDICATED_CI=1 BUILD_JOBS=$jobs CMAKE_BUILD_PARALLEL_LEVEL=$jobs
+export PHP_COMPILER_JOBS=$jobs CARGO_BUILD_JOBS=$jobs MAKEFLAGS=-j$jobs MFLAGS=-j$jobs
+unset GNUMAKEFLAGS NINJAFLAGS PHP_HOME TYPEPHP_GUI_HOME
+export PHP_BIN=$(command -v php) TPC=$PWD/.build/compiler/bin/tpc.php PHPX_HOME=$PWD/.build/phpx
+php -n -r 'exit(PHP_ZTS && !PHP_DEBUG && PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);'
+for test in tests/{phase1,phase2,config-edit}.php; do php "$test"; done
+for test in tests/{phase2,config-ui}.js; do node "$test"; done
+python3 -B tests/phase4.py
+python3 -B scripts/package.py --check
+
+# Prepare a private php-src with a pinned extension. php-builder otherwise
+# resolves external extensions from the latest stable PECL release.
+export HOME="$RUNNER_TEMP/box-builder"
+src="$HOME/.typephp/src"
+php_src="$src/php-8.5.14"
+mkdir -p "$src"
+archive="$src/php-8.5.14.tar.gz"
+curl -fsSL --retry 3 https://www.php.net/distributions/php-8.5.14.tar.gz -o "$archive"
+echo "d8dc44125cc86137dbd5d8fa15852ecf319705c07d67ee8068656ee385742ca1  $archive" | sha256sum --check
+tar -xzf "$archive" -C "$src"
+mkdir "$php_src/ext/swoole"
+git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
+(cd "$php_src" && ./buildconf --force)
+export CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
+python3 -B desktop.py build
+git diff --exit-code -- types/desktop.d.ts
+binary=$PWD/.build/desktop/typephp-box/app/typephp-box
+readelf -d "$binary" | grep NEEDED
+python3 -B tests/box-data.py "$binary"
+python3 -B tests/php-workflow.py "$binary"
+python3 -B scripts/package.py --binary "$binary" --deb --php-source "$php_src" --phpx-source "$PHPX_HOME"
+
+# An absolute path to the build tree must not make a missing resource pass.
+mv ui "$HOME/ui"
+mv vendor "$HOME/vendor"
+trap 'mv "$HOME/ui" .; mv "$HOME/vendor" .' EXIT
+export TYPEPHP_IPC_SELFTEST=1
+timeout 60 "$binary" | tee "$HOME/ipc.log"
+grep -Fx EMBEDDED_SELFTEST=ok "$HOME/ipc.log"
+unset TYPEPHP_IPC_SELFTEST
+mv "$HOME/ui" .
+mv "$HOME/vendor" .
+trap - EXIT
+xvfb-run -a dbus-run-session -- python3 -B tests/phase4-linux.py --gui

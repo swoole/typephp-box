@@ -18,46 +18,9 @@ if [ -e "$OUT" ]; then
 fi
 python3 -B "$ROOT/scripts/package.py" --check
 
-# 编译器需要带 libphp.dylib/libphp.a 的宿主 PHP；Homebrew 的 php 通常不带嵌入库。
-if [ -z "${PHP_BIN:-}" ]; then
-    for candidate in "$HOME"/.phpbrew/php/*/bin/php; do
-        if [ -f "$(dirname "$(dirname "$candidate")")/lib/libphp.dylib" ]; then
-            PHP_BIN="$candidate"
-            PHP_VERSION="$(basename "$(dirname "$(dirname "$candidate")")" | sed -E 's/^php-([0-9]+\.[0-9]+).*/\1/')"
-            break
-        fi
-    done
-    PHP_BIN="${PHP_BIN:-$(command -v php)}"
-fi
-
-export PHP_BIN
-
-# 编译器需要带 libphpx.dylib / libphpx.a 的 phpx 安装；自动探测常见位置。
-if [ -z "${PHPX_HOME:-}" ]; then
-    for candidate in "$ROOT"/../phpx "$HOME"/workspace/phpx \
-                     "$ROOT"/../typephp-compiler/vendor/swoole/phpx "$ROOT"/../compiler/vendor/swoole/phpx; do
-        if [ -f "$candidate/lib/libphpx.dylib" ] || [ -f "$candidate/lib/libphpx.a" ]; then
-            PHPX_HOME="$candidate"
-            break
-        fi
-    done
-fi
-if [ -n "${PHPX_HOME:-}" ]; then
-    export PHPX_HOME
-fi
-
-build_args=(build --output-dir "$BUILD_DIR")
-if [ -n "${PHP_VERSION:-}" ]; then
-    build_args+=(--php-version "$PHP_VERSION")
-fi
-
-echo "使用 PHP $PHP_BIN"
-python3 -B "$ROOT/desktop.py" "${build_args[@]}"
-
-args=(--binary "$BIN" --app "$OUT" --runtime-dir "$(dirname "$PHP_BIN")/../lib")
-if [ -n "${PHPX_HOME:-}" ]; then
-    args+=(--runtime-dir "$PHPX_HOME/lib")
-fi
+# php-builder compiles the private ZTS runtime from source.
+python3 -B "$ROOT/desktop.py" build --output-dir "$BUILD_DIR"
+args=(--binary "$BIN" --app "$OUT" --php-source "${BOX_PHP_SOURCE:?Set BOX_PHP_SOURCE to prepared php-src}" --phpx-source "${PHPX_HOME:?Set PHPX_HOME to PHPX source}")
 if [ -n "${CODESIGN_IDENTITY:-}" ]; then
     args+=(--identity "$CODESIGN_IDENTITY")
 fi
