@@ -16,7 +16,7 @@ Box 通过 [GitHub Releases](https://github.com/swoole/typephp-box/releases) 提
 
 ## 从源码构建
 
-需要 Python 3.10+、Composer、匹配的 TypePHP 编译器和[线程工具链](docs/THREADS.md)。Box 本身不发布到 Packagist。请从干净检出安装锁定的 GUI 依赖，避免开发目录、符号链接和无关文件随 vendor 嵌入。
+需要 Python 3.10+、Composer、TypePHP v0.12.0、PHPX v2.11.0 和[线程工具链](docs/THREADS.md)。Box 本身不发布到 Packagist。请从干净检出安装锁定的 GUI 依赖，避免开发目录、符号链接和无关文件随 vendor 嵌入。
 
 Linux x64 和 macOS 使用 php-builder 编译私有 ZTS PHP 8.5、所需扩展和 PHPX。PHPX_HOME 指向包含 sapi-static 的 PHPX 源码目录。PHP_BIN 只用于执行编译器，应支持 ZTS 且能在 -n 下加载 tokenizer。Linux 需要 GTK3、X11、WebKitGTK 4.1 开发包，macOS 需要 Xcode 命令行工具。Windows 使用[配套的 Compiler x64 ZTS 资产](docs/WINDOWS_BUILD.md)。
 
@@ -31,7 +31,7 @@ HOME="$build_home" python3 -B desktop.py build
 python3 -B desktop.py run --no-build
 ~~~
 
-prepare-php.sh 需要含 v6.3.3 提交的 Swoole 源码仓库。脚本验证 PHP 归档并在独立构建目录应用[静态模块顺序补丁](docs/bugs/private-php-startup.md)。通过 Box 的 desktop.py 入口构建，以便传入线程配置。开发版构建也应使用相同的构建 HOME，启动时使用 `python3 -B desktop.py dev --no-build`。普通版本输出到 `.build/desktop/typephp-box/app/`。面向分发的构建使用独立缓存、锁定的依赖和内嵌资源，过程见 [Linux 和 macOS 候选版工作流](.github/workflows/unix.yml)。用户无需安装构建工具。Box 管理的本机 PHP 由用户自行安装，和应用内置运行时分开。
+当前使用 Swoole 的 `master` 分支。请将其检出到上面命令的 /path/to/swoole-src。prepare-php.sh 读取该仓库 HEAD 的已提交源码并记录提交号。切换 Swoole 版本时请使用新的 build_home。TypePHP 从线程调用自动推导后端配置。开发版构建也应使用相同的构建 HOME，启动时使用 `python3 -B desktop.py dev --no-build`。普通版本输出到 `.build/desktop/typephp-box/app/`。面向分发的构建使用独立缓存、锁定的依赖和内嵌资源，过程见 [Linux 和 macOS 候选版工作流](.github/workflows/unix.yml)。用户无需安装构建工具。Box 管理的本机 PHP 由用户自行安装，和应用内置运行时分开。
 
 ## 旧版数据
 

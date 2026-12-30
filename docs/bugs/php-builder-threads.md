@@ -1,5 +1,7 @@
 # TypePHP 缺陷报告 · php-builder 在 ZTS 下缺少线程后端配置
 
+**[上游已修复](https://github.com/swoole/typephp/commit/74af00f7)。** TypePHP v0.12.0 会根据线程语义生成配置并验证缓存中的线程能力。Box 已移除 Autoconf 环境变量适配，Unix 项目只显式请求 sockets。以下是修复前的复现和处理记录。
+
 记录日期 2026-12-30。报告对象为 TypePHP Compiler，状态为配置生成已复现，待上游验证。影响使用 `std::thread()` 和私有 Embed 运行时的应用。
 
 ## 环境和复现

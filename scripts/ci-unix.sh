@@ -15,11 +15,12 @@ case "$RUNNER_OS" in
 esac
 export TYPEPHP_DEDICATED_CI=1 BUILD_JOBS=$jobs CMAKE_BUILD_PARALLEL_LEVEL=$jobs
 export PHP_COMPILER_JOBS=$jobs CARGO_BUILD_JOBS=$jobs MAKEFLAGS=-j$jobs MFLAGS=-j$jobs
-unset GNUMAKEFLAGS NINJAFLAGS PHP_HOME TYPEPHP_GUI_HOME
+unset GNUMAKEFLAGS NINJAFLAGS PHP_HOME TYPEPHP_GUI_HOME enable_swoole_thread
 export PHP_BIN=$(command -v php) TPC=$PWD/.build/compiler/bin/tpc.php PHPX_HOME=$PWD/.build/phpx
 php -n -r 'exit(PHP_ZTS && !PHP_DEBUG && PHP_MAJOR_VERSION === 8 && PHP_MINOR_VERSION === 5 ? 0 : 1);'
 for test in tests/{phase1,phase2,config-edit}.php; do php "$test"; done
 for test in tests/{phase1-webview,phase2,config-ui}.js; do node "$test"; done
+python3 -B tests/composer.py
 python3 -B tests/phase4.py
 python3 -B scripts/package.py --check
 
@@ -43,7 +44,8 @@ SH
 fi
 verify_runtime() {
     local runtime=$1
-    test -s "$runtime/runtime.json" && "$runtime/install/bin/php" -n -r '
+    test -s "$runtime/runtime.json" && grep -q -- '"--enable-swoole-thread"' "$runtime/runtime.json" &&
+        "$runtime/install/bin/php" -n -r '
         exit(PHP_ZTS && extension_loaded("swoole") && extension_loaded("sockets") &&
              in_array("php", stream_get_wrappers(), true) ? 0 : 1);
     ' && echo "verified=true" >> "$GITHUB_OUTPUT"

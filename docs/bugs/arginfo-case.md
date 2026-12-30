@@ -1,5 +1,7 @@
 # TypePHP 缺陷报告 · 大小写不敏感文件系统的 arginfo 文件冲突
 
+**[上游已修复](https://github.com/swoole/typephp/commit/025f17cd)。** TypePHP v0.12.0 依据源文件路径区分 arginfo 和辅助符号。Box 已移除插件重命名步骤，三平台直接使用 Composer 安装的原始文件。以下是修复前的复现和处理记录。
+
 2026-12-30，TypePHP 264a4bc1、PHPX fc40463、GUI 2cfdde9，macOS 15 arm64。已在 [Box 8a71be5 的构建任务](https://github.com/swoole/typephp-box/actions/runs/52695347571/job/163081693075) 复现。Linux x64 的大小写敏感文件系统编译正常。Windows 使用相似文件名规则，尚未原生复测。
 
 ## 复现

@@ -1,9 +1,0 @@
---- a/ext-src/php_swoole.cc
-+++ b/ext-src/php_swoole.cc
-@@ -282,5 +282,6 @@
- static const zend_module_dep swoole_deps[] = {
-     ZEND_MOD_REQUIRED("json")
-+    ZEND_MOD_REQUIRED("standard")
- #ifdef SW_USE_MYSQLND
-     ZEND_MOD_REQUIRED("mysqlnd")
- #endif

@@ -1,5 +1,7 @@
 # 缺陷报告 · 私有 PHP 在扩展枚举阶段崩溃
 
+**[上游已修复](https://github.com/swoole/swoole-src/commit/9aea0becd)。** Swoole master 已声明对 standard 和 SPL 的依赖，并检查包装器是否可用。Box 已移除静态构建补丁，改用同一轮 CI 解析的 master 提交。以下是修复前的复现和处理记录。
+
 2026-12-30 在 TypePHP Box 的 GitHub Actions 上复现。涉及 TypePHP Compiler 的 php-builder 和静态编入的 Swoole。崩溃发生在独立 PHP CLI，尚不能仅凭编译器报错确定根因。
 
 ## 环境和证据

@@ -7,17 +7,17 @@ php-version: '8.5'
 php-builder:
   zts: on
   debug: off
-  extensions: [swoole, sockets]
+  extensions: [sockets]
 cxx-std: c++17
 
 sources:
   - src
   - vendor/swoole/typephp-gui/framework/host
-  - .build/box-gui/framework/plugins/clipboard
-  - .build/box-gui/framework/plugins/dialog
-  - .build/box-gui/framework/plugins/notification
+  - vendor/swoole/typephp-gui/framework/plugins/clipboard
+  - vendor/swoole/typephp-gui/framework/plugins/dialog
+  - vendor/swoole/typephp-gui/framework/plugins/notification
   - vendor/swoole/typephp-gui/framework/core
-  - .build/box-gui/framework/plugins/interaction
+  - vendor/swoole/typephp-gui/framework/plugins/interaction
   - vendor/swoole/typephp-gui/framework/webview/webview_common.cc
   - vendor/swoole/typephp-gui/framework/webview/macos
 

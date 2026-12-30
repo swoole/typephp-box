@@ -6,11 +6,11 @@
 - 环境：TypePHP `0.12.0`（`src/Translator.php`），PHP 8.5.1 NTS，Linux x86-64，GCC 11
 - 编译命令：`php bin/tpc.php project.yml -O2 -j1 --no-progress -o ...`
 
-## Box 私有运行时
+## Box 工具链问题与修复
 
-- [php-builder 线程选项缺失](bugs/php-builder-threads.md)
-- [私有 PHP 启动崩溃](bugs/private-php-startup.md)
-- [大小写不敏感文件系统的 arginfo 文件冲突](bugs/arginfo-case.md)
+- TypePHP v0.12.0 已修复 [php-builder 线程选项缺失](bugs/php-builder-threads.md)
+- Swoole master 的 9aea0becd 已修复 [私有 PHP 启动崩溃](bugs/private-php-startup.md)
+- TypePHP v0.12.0 已修复 [大小写不敏感文件系统的 arginfo 文件冲突](bugs/arginfo-case.md)
 
 ## 汇总
 

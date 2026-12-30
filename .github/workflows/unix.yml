@@ -2,6 +2,12 @@ name: Unix candidates
 on:
   push:
     branches: [main, release/box-0.1]
+    paths-ignore:
+      - 'docs/**'
+      - README.md
+      - .github/workflows/windows-x64.yml
+      - scripts/build-windows.py
+      - project.windows.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,7 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Resolve master once, even if the two runners start at different times.
+  swoole:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: swoole/swoole-src
+          ref: master
+          persist-credentials: false
+      - id: source
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Swoole master at $commit" >> "$GITHUB_STEP_SUMMARY"
+
   build:
+    needs: swoole
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
@@ -29,19 +54,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: swoole/typephp
-          ref: 264a4bc1c1f2c4fdc60c7580cb97f17377ccd1fe
+          ref: 9bcdcaf28150d841f6d93fd1336e454ef11a3f30 # v0.12.0
           path: .build/compiler
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: swoole/phpx
-          ref: fc40463f8975290c05a69d096f4e7d570f939242
+          ref: 9aca95b5559ab32108df73ca312d0c6a991359b3 # v2.11.0
           path: .build/phpx
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: swoole/swoole-src
-          ref: 8c4f6ce25a7c853f6f2e6a4b97b5baff56f127bd
+          ref: ${{ needs.swoole.outputs.sha }}
           path: .build/swoole
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -83,7 +108,7 @@ jobs:
         id: runtime
         with:
           path: ${{ runner.temp }}/box-builder/.typephp
-          key: box-${{ matrix.runner }}-zts-${{ hashFiles('.github/workflows/unix.yml', 'scripts/prepare-php.sh', 'scripts/patches/*.patch', 'project.*.yml') }}
+          key: box-${{ matrix.runner }}-zts-${{ needs.swoole.outputs.sha }}-${{ hashFiles('.github/workflows/unix.yml', 'scripts/prepare-php.sh', 'project.*.yml') }}
       - name: Build and verify private runtime
         id: candidate
         run: bash scripts/ci-unix.sh

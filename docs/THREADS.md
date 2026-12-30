@@ -6,9 +6,9 @@ Linux、macOS、Windows 统一使用 TypePHP 的 `std::thread()`。项目使用 
 
 当前 TypePHP 运行时在应用启动时检查线程后端。它需要启用 `--enable-swoole-thread` 的 Swoole 6.3.x，最低 6.3.2。运行 TPC 的 CLI 配置与应用实际加载的配置可能不同。发布时要用打包后的可执行文件运行下方自检。将来替换后端时，由 TypePHP 维护线程接口和运行时初始化，打包方同步更新运行库。
 
-项目同时使用可在分支和循环中接收返回值的 Std 容器。使用包含 TypePHP `264a4bc1` 和 PHPX `fc40463` 两项改动的工具链，确保 `typephp_std_container.h` 提供 `NativeContainerSlot`。单独更新编译器会造成头文件不匹配。升级时应从新目录构建应用并运行容器自检。
+候选构建使用 TypePHP [v0.12.0](https://github.com/swoole/typephp/tree/v0.12.0) 与 PHPX [v2.11.0](https://github.com/swoole/phpx/tree/v2.11.0)。三平台都直接编译 vendor 下的 GUI 插件和同目录 stub。升级时从干净目录构建并验证容器与线程自检。
 
-Linux 和 macOS 通过 php-builder 生成私有运行时。Box 的 desktop.py 给 Autoconf 传入 enable_swoole_thread=yes，见[线程选项报告](bugs/php-builder-threads.md)。更换选项时使用新的构建缓存。扩展启动探针的独立问题记录在[私有 PHP 启动报告](bugs/private-php-startup.md)。Windows 使用同一个 Compiler SDK 的 DLL 组合和应用目录中的 php.ini，详见 [Windows 构建](WINDOWS_BUILD.md)。
+Linux 和 macOS 使用 php-builder。TypePHP 从 std::thread() 推导线程后端，生成所需配置并核验实际能力。CI 从 Swoole master 解析一次提交，两个平台使用同一份源码，提交号写入工作流摘要和运行时缓存键。Windows 继续使用同一套 Compiler SDK 中的 DLL，详见 [Windows 构建](WINDOWS_BUILD.md)。历史问题和修复记录见[工具链报告](TYPEPHP_ISSUES.md)。
 
 ## 容器和数据读取
 
