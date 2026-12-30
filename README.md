@@ -25,11 +25,13 @@ composer install --no-dev --prefer-dist --no-plugins --no-scripts
 export TPC=/path/to/typephp-compiler/bin/tpc.php
 export PHP_BIN=/path/to/zts/bin/php
 export PHPX_HOME=/path/to/phpx
-python3 -B desktop.py build
+build_home="$PWD/.build/box-builder"
+HOME="$build_home" bash scripts/prepare-php.sh /path/to/swoole-src
+HOME="$build_home" python3 -B desktop.py build
 python3 -B desktop.py run --no-build
 ~~~
 
-通过 Box 的 desktop.py 入口构建，以便传入线程配置。开发版使用 `python3 -B desktop.py dev`。普通版本输出到 `.build/desktop/typephp-box/app/`。面向分发的构建使用独立缓存、锁定的依赖和内嵌资源，过程见 [Linux 候选版工作流](.github/workflows/linux-x64.yml)。用户无需安装构建工具。Box 管理的本机 PHP 由用户自行安装，和应用内置运行时分开。
+prepare-php.sh 需要含 v6.3.3 提交的 Swoole 源码仓库。脚本验证 PHP 归档并在独立构建目录应用[静态模块顺序补丁](docs/bugs/private-php-startup.md)。通过 Box 的 desktop.py 入口构建，以便传入线程配置。开发版构建也应使用相同的构建 HOME，启动时使用 `python3 -B desktop.py dev --no-build`。普通版本输出到 `.build/desktop/typephp-box/app/`。面向分发的构建使用独立缓存、锁定的依赖和内嵌资源，过程见 [Linux 和 macOS 候选版工作流](.github/workflows/unix.yml)。用户无需安装构建工具。Box 管理的本机 PHP 由用户自行安装，和应用内置运行时分开。
 
 ## 旧版数据
 

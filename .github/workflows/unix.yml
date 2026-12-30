@@ -1,4 +1,4 @@
-name: Linux x64 candidate
+name: Unix candidates
 on:
   push:
     branches: [main, release/box-0.1]
@@ -6,12 +6,21 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: box-linux-${{ github.ref }}
+  group: box-unix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-22.04
+          - target: macos-arm64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +45,7 @@ jobs:
           path: .build/swoole
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
+        if: runner.os == 'Linux'
         with:
           php-version: '8.5'
           coverage: none
@@ -43,25 +53,47 @@ jobs:
         env:
           phpts: ts
           fail-fast: true
-      - name: Install build and test dependencies
+      - uses: shivammathur/setup-php@bc12f5cef4c73a871331e196ff380d38232ba293
+        if: runner.os == 'macOS'
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+        env:
+          phpts: ts
+          fail-fast: true
+          update: true
+      - name: Install macOS build dependencies
+        if: runner.os == 'macOS'
+        run: |
+          brew install autoconf bison re2c cmake gmp mpfr pkg-config openssl@3 pcre2
+          echo "PATH=$(brew --prefix bison)/bin:$PATH" >> "$GITHUB_ENV"
+          echo "CPPFLAGS=-I$(brew --prefix)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix)/lib" >> "$GITHUB_ENV"
+      - name: Install Linux build and test dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config autoconf bison re2c libgmp-dev libmpfr-dev libgtk-3-dev libx11-dev libwebkit2gtk-4.1-dev patchelf dpkg-dev fakeroot desktop-file-utils gdb xvfb xauth dbus-x11
+      - name: Install Composer dependencies
+        run: |
           composer install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
           composer --working-dir=.build/compiler install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
       - uses: actions/cache/restore@v4
         id: runtime
         with:
           path: ${{ runner.temp }}/box-builder/.typephp
-          key: box-jammy-zts-${{ hashFiles('.github/workflows/linux-x64.yml', 'scripts/ci-linux.sh', 'scripts/patches/*.patch', 'project.linux.yml') }}
+          key: box-${{ matrix.runner }}-zts-${{ hashFiles('.github/workflows/unix.yml', 'scripts/prepare-php.sh', 'scripts/patches/*.patch', 'project.*.yml') }}
       - name: Build and verify private runtime
-        run: bash scripts/ci-linux.sh
+        id: candidate
+        run: bash scripts/ci-unix.sh
       - uses: actions/cache/save@v4
-        if: success() && steps.runtime.outputs.cache-hit != 'true'
+        if: ${{ !cancelled() && steps.candidate.outputs.verified == 'true' && steps.runtime.outputs.cache-hit != 'true' }}
         with:
           path: ${{ runner.temp }}/box-builder/.typephp
           key: ${{ steps.runtime.outputs.cache-primary-key }}
       - name: Install on a clean system without PHP
+        if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD/dist:/packages:ro" ubuntu:22.04 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
@@ -82,7 +114,7 @@ jobs:
           '
       - uses: actions/upload-artifact@v4
         with:
-          name: typephp-box-linux-x86_64-${{ github.sha }}
+          name: typephp-box-${{ matrix.target }}-${{ github.sha }}
           if-no-files-found: error
           path: |
             dist/*.deb

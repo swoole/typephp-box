@@ -15,20 +15,23 @@ python3 -B scripts/package.py --sync
 python3 -B scripts/package.py --check
 ~~~
 
-[Linux x64 工作流](../.github/workflows/linux-x64.yml) 在独立分支产生待验收附件，只有构建、安装和自检全部成功后才上传。工作流没有发布权限。验收通过后从该提交创建正式标签并发布同一组文件。首版范围详见[验收单](PRODUCT_PLAN.md)。
+[Linux x64 和 macOS arm64 工作流](../.github/workflows/unix.yml) 在独立分支产生待验收附件，只有构建、安装和自检全部成功后才上传。工作流没有发布权限。验收通过后从该提交创建正式标签并发布同一组文件。首版范围详见[验收单](PRODUCT_PLAN.md)。
 
 Linux 和 macOS 均使用 php-builder。先按 [README](../README.md) 安装锁定的 GUI，设置 PHPX_HOME 指向 PHPX 源码。BOX_PHP_SOURCE 指向构建时含 ext/swoole 的 php-src 源码树，用于收录 PHP、Swoole 和 PHPX 的许可证。使用 CI 的源码准备步骤时，该目录为 $HOME/.typephp/src/php-8.5.14。UI、vendor 和 composer.lock 由 embedded-files 收录。自检应在不含源码的目录执行，检查 EMBEDDED_SELFTEST 和 THREAD_SELFTEST。
 
 用户机器上的编译、链接遵守工作区的锁和资源限制。以下 Linux 命令展示受限环境内的命令参数。TPC 指向 bin/tpc.php 文件。运行时采用系统提供的 GTK3、WebKitGTK 4.1 和其他系统库。打包工具需要 binutils、patchelf，创建 DEB 还需要 dpkg-dev。可通过 DEB_MAINTAINER 提供正式维护者姓名与邮箱。
 
 ~~~sh
-python3 -B desktop.py build
+build_home="$PWD/.build/box-builder"
+export BOX_PHP_SOURCE="$build_home/.typephp/src/php-8.5.14"
+HOME="$build_home" bash scripts/prepare-php.sh /path/to/swoole-src
+HOME="$build_home" python3 -B desktop.py build
 python3 -B scripts/package.py --binary .build/desktop/typephp-box/app/typephp-box --deb --php-source "$BOX_PHP_SOURCE" --phpx-source "$PHPX_HOME"
 ~~~
 
 Linux 用 readelf 检查 NEEDED，拒绝动态 PHP、PHPX 和 Swoole，移除构建机的库搜索路径，使用 ldd -r 核对间接依赖与符号解析。DEB 用 dpkg-shlibdeps 计算系统依赖，安装到 /usr/lib/typephp-box，提供 /usr/bin/typephp-box、桌面入口和图标。正式发布前需复核第三方库声明。
 
-macOS 沿用 bash scripts/package-macos.sh，可传入一个尚不存在的 .app 输出路径。脚本在独立构建目录编译，递归复制非系统 dylib、改写加载路径并从内向外签名。默认临时签名用于本地验证。设置 CODESIGN_IDENTITY 启用指定身份签名。仅在已获准向 Apple 提交时设置 NOTARY_PROFILE，脚本会提交签名后的应用并等待公证、装订和验证。运行脚本前应清除不打算使用的上述环境变量。专用 macOS CI 设置 TYPEPHP_DEDICATED_CI=1 使用该 runner 的逻辑 CPU 数。
+macOS 在准备好相同私有源码后运行 `HOME="$build_home" bash scripts/package-macos.sh`，可传入一个尚不存在的 .app 输出路径。脚本在独立构建目录编译，递归复制非系统 dylib、改写加载路径并从内向外签名。默认临时签名用于本地验证。设置 CODESIGN_IDENTITY 启用指定身份签名。仅在已获准向 Apple 提交时设置 NOTARY_PROFILE，脚本会提交签名后的应用并等待公证、装订和验证。运行脚本前应清除不打算使用的上述环境变量。专用 macOS CI 设置 TYPEPHP_DEDICATED_CI=1 使用该 runner 的逻辑 CPU 数。
 
 Windows 按 [Windows 构建说明](WINDOWS_BUILD.md) 直接复用一份解压后的 Compiler x64 ZTS SDK。脚本自动调用打包工具，以下命令用于单独重新打包。可指定 --certificate 和签名证书指纹调用 SignTool。
 
