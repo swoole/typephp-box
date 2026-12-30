@@ -112,18 +112,33 @@ StartupNotify=true
     return package
 
 
-def windows_runtime(binary, dirs, certificate):
+def windows_sdk(dirs):
     require(ARCH == 'x86_64', 'Windows requires the x64 SDK')
-    sdk = next((folder for folder in dirs if (folder / 'php8ts.dll').is_file()), None)
-    require(sdk is not None, 'Supply --runtime-dir pointing to the extracted TypePHP Compiler x64 ZTS SDK')
+    require(len(dirs) == 1, 'Supply exactly one --runtime-dir pointing to the extracted TypePHP Compiler SDK')
+    sdk = dirs[0].resolve(strict=True)
+    for name in ('php8ts.dll', 'phpx.dll', 'ext/php_sockets.dll', 'ext/php_swoole.dll',
+                 'phpx/include/typephp_std_container.h', 'phpx/lib/phpx.lib', 'tpc.exe', 'php.exe'):
+        require((sdk / name).is_file(), f'Incompatible TypePHP Windows x64 ZTS SDK, missing {name}')
+    require(b'NativeContainerSlot' in (sdk / 'phpx/include/typephp_std_container.h').read_bytes(),
+            'Update the TypePHP SDK. PHPX lacks NativeContainerSlot.')
+    return sdk
+
+
+def windows_runtime(binary, dirs, certificate):
+    sdk = windows_sdk(dirs)
     # Take the complete PHP ABI from one SDK. Never mix DLLs found on PATH.
     loader = ROOT / 'sdk/windows/WebView2Loader.dll'
     copy(loader, binary.parent / loader.name)
-    for name in ('php8ts.dll', 'phpx.dll', 'ext/php_swoole.dll'):
+    for name in ('php8ts.dll', 'phpx.dll', 'ext/php_sockets.dll', 'ext/php_swoole.dll'):
         copy(sdk / name, binary.parent / name)
-    (binary.parent / 'php.ini').write_text('extension_dir="./ext/"\nextension=php_swoole.dll\n', encoding='ascii')
+    (binary.parent / 'php.ini').write_text('extension_dir="./ext/"\nextension=php_sockets.dll\nextension=php_swoole.dll\n', encoding='ascii')
     if (sdk / 'licenses').is_dir():
-        shutil.copytree(sdk / 'licenses', binary.parent / 'licenses/compiler')
+        shutil.copytree(sdk / 'licenses', binary.parent / 'licenses/compiler', dirs_exist_ok=True)
+    for name in ('license.txt', 'LICENSE'):
+        if (sdk / name).is_file():
+            dest = binary.parent / 'licenses/compiler' / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(sdk / name, dest)
     system32 = Path(os.environ['SystemRoot']) / 'System32'
     pending = [binary, *binary.parent.rglob('*.dll')]
     while pending:

@@ -74,18 +74,32 @@ class ReleaseTests(unittest.TestCase):
         (sdk / 'ext').mkdir()
         for name in ('php8ts.dll', 'phpx.dll', 'ext/php_swoole.dll', 'ext/php_unused.dll'):
             (sdk / name).touch()
+        (sdk / 'phpx/lib').mkdir(parents=True)
+        (sdk / 'phpx/include').mkdir()
+        header = sdk / 'phpx/include/typephp_std_container.h'
+        for name in ('tpc.exe', 'php.exe', 'phpx/lib/phpx.lib', 'ext/php_sockets.dll'):
+            (sdk / name).touch()
+        header.touch()
         def imports(*args):
             return '  extra.dll' if args[-1].name == 'php_swoole.dll' else ''
         with patch.object(package, 'ROOT', self.base), patch.object(package, 'ARCH', 'x86_64'), \
              patch.object(package, 'command', side_effect=imports), \
              patch.dict(os.environ, SystemRoot=str(self.base)):
+            with self.assertRaisesRegex(ValueError, 'exactly one'):
+                package.windows_sdk([sdk, self.root])
+            with self.assertRaisesRegex(ValueError, 'NativeContainerSlot'):
+                package.windows_sdk([sdk])
+            header.write_text('class NativeContainerSlot')
             with self.assertRaisesRegex(ValueError, 'extra.dll'):
                 package.windows_runtime(exe, [sdk], None)
             (sdk / 'extra.dll').touch()
             package.windows_runtime(exe, [sdk], None)
             self.assertTrue((self.root / 'extra.dll').is_file())
             self.assertFalse((self.root / 'ext/php_unused.dll').exists())
-            self.assertIn('extension=php_swoole.dll', (self.root / 'php.ini').read_text())
+            ini = (self.root / 'php.ini').read_text()
+            self.assertLess(ini.index('extension=php_sockets.dll'), ini.index('extension=php_swoole.dll'))
+            self.assertFalse((self.root / 'php.exe').exists())
+            self.assertFalse((self.root / 'tpc.exe').exists())
 
     def test_mac_nested_libraries(self):
         exe = self.root / entry(self.info, 'macos')

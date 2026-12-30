@@ -28,39 +28,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\sc
 
 `sdk\windows\` 已被 `.gitignore` 忽略。
 
-## 构建
+## 使用 Compiler 的 Windows 资产
 
-请先确认 [TypePHP 线程运行条件](THREADS.md)。应用使用 ZTS 版 PHP 与 PHPX，部署的 Embed 运行时也必须启用线程后端。
+在 VS 2022 x64 开发终端中使用 Python 3.10+、Composer 和同一份 TypePHP Compiler Windows x64 PHP 8.5 ZTS ZIP。将 ZIP 解压到独立目录，`--runtime-dir` 指向包含 `tpc.exe` 的目录。匹配的 SDK 必须含下列文件和能力。
 
-需要 VS 2022 Build Tools（MSVC x64）、CMake 版本的 PHP 8.4 SDK（含 `php8ts.lib` 与
-`php8embed.lib`）、以及本地新版 `phpx`（`phpx.lib` 与 `phpx.dll` 需匹配）。
+- `php.exe`、`php8ts.dll`、Embed 导入库、`phpx.dll` 和 `phpx/lib/phpx.lib`。
+- `phpx/include/typephp_std_container.h` 具有 NativeContainerSlot。
+- `ext/php_sockets.dll`、开启线程支持的 `ext/php_swoole.dll` 以及其依赖。最终以应用的 `std::thread()` 运行测试为准。
 
-```bat
-call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
-cd /d <项目目录>
-set "TPC=C:\path\to\typephp-compiler\bin\tpc.php"
-python -B desktop.py build --php-version 8.4
-```
+2026-12-30 已核对 [v0.11.0 的 Windows PHP 8.5.14 ZTS 资产](https://github.com/swoole/typephp/releases/tag/v0.11.0)，SHA-256 为 `5399a03550b014bf9cdf46f07eca5f40fd7930ae4c0c712b3e19b1cc1b980a6f`。该包缺少 php_swoole.dll 和 NativeContainerSlot，无法用于本版 Box。等待包含上述能力的完整 SDK。编译器日常 CI 只上传编译器和测试文件时，不能替代完整 SDK。
 
-`project.windows.yml` 已设置 `no-console: true`（Windows GUI 子系统，双击运行不弹终端），
-等价于命令行追加 `--no-console`。
+~~~powershell
+composer install --no-dev --prefer-dist --no-scripts --no-plugins
+powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
+python -B scripts/build-windows.py --runtime-dir C:\sdk\typephp
+~~~
 
-构建命令生成 `.build\desktop\typephp-box\app\typephp-box.exe` 并运行程序导出类型声明。请提前把以下 DLL 放到输出目录。
+脚本从同一个根目录设置 PHP_HOME 和 PHPX_HOME，直接调用该包的 tpc.exe 编译 project.windows.yml。项目使用 GUI 子系统，生成 `.build\desktop\typephp-box\app\typephp-box.exe`。运行时 DLL 按导入表递归收集，只允许 SDK、本机系统 DLL 和单独准备的 WebView2Loader。先加载 sockets 再加载线程扩展。便携包只收录应用、运行依赖、最小 php.ini、声明和版本清单。UI、vendor 与 composer.lock 内嵌。用户无需安装 PHP、PHPX 或 Composer。
 
-- `WebView2Loader.dll`（来自 `sdk\windows\`）
-- `phpx.dll`（与链接所用 `phpx.lib` 同一次构建）
-- `libmpdec++-4.0.1.dll`
-- `php8ts.dll`（与 `--php-version` 匹配）
-
-Windows 按「exe 目录 → PATH」顺序加载 DLL。若 PATH 中存在旧版 `phpx.dll`，启动会立即报
-`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND` 并闪退，因此必须把匹配版本放在 exe 同目录。
-
-若改用静态加载器：将 `project.windows.yml` 的 `ld-flags` 指向
-`sdk/windows/WebView2LoaderStatic.lib`，则无需部署 `WebView2Loader.dll`。
-
-## 便携包
-
-使用 [第四期统一打包工具](RELEASE.md) 收集 DLL，核对二进制内嵌的版本并运行无头自检。可选择使用 SignTool 进行代码签名。
+打包自检清空 PHP 相关环境变量并限制 PATH，使用独立工作目录启动程序。验收还需在未安装开发工具的 Windows 桌面验证非 ASCII 路径、缺少 WebView2 Runtime、升级、回滚和卸载。可选代码签名见[发布说明](RELEASE.md)。
 
 ## 自检
 
@@ -76,7 +62,8 @@ try {
     $env:TYPEPHP_IPC_SELFTEST = '1'
     $proc = Start-Process -FilePath .\.build\desktop\typephp-box\app\typephp-box.exe -RedirectStandardOutput .\selftest.out -Wait -PassThru
     Get-Content .\selftest.out
-    if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path .\selftest.out -Pattern 'IPC_SELFTEST=ok=54 failed=0 asset=ok') -or
+    if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path .\selftest.out -Pattern 'IPC_SELFTEST=ok=[1-9][0-9]* failed=0 asset=ok') -or
+        !(Select-String -Quiet -Path .\selftest.out -Pattern 'EMBEDDED_SELFTEST=ok') -or
         !(Select-String -Quiet -Path .\selftest.out -Pattern 'CONTAINER_SELFTEST=ok') -or
         !(Select-String -Quiet -Path .\selftest.out -Pattern 'THREAD_SELFTEST=ok')) {
         throw 'TypePHP Box IPC selftest failed'
