@@ -8,13 +8,13 @@
 
 | 平台 | 后端 | 源文件 |
 |---|---|---|
-| Linux | WebKitGTK 4.1 + GTK3 | `cpp/linux/webview_linux.cc` |
-| macOS | WKWebView + AppKit | `cpp/macos/webview_macos.mm` |
-| Windows | WebView2 + Win32 | `cpp/windows/webview_win.cc` |
+| Linux | WebKitGTK 4.1 + GTK3 | `framework/webview/linux/webview_linux.cc` |
+| macOS | WKWebView + AppKit | `framework/webview/macos/webview_macos.mm` |
+| Windows | WebView2 + Win32 | `framework/webview/windows/webview_win.cc` |
 
-[公共 C ABI](../cpp/webview.h) 包含窗口生命周期、事件、系统集成与资源接口。[第三期双窗口示例](DUAL_WINDOW.md) 复用三个平台后端，在同一事件循环内管理主窗口和只读日志窗口。
+[公共 C ABI](../framework/webview/webview.h) 包含窗口生命周期、事件、系统集成与资源接口。[第三期双窗口示例](DUAL_WINDOW.md) 复用三个平台后端，在同一事件循环内管理主窗口和只读日志窗口。
 
-FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥在 UI 线程调用 PHP 分派函数，并将响应交回发起请求的页面。阻塞分派函数会影响该线程上的所有窗口。
+FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typephp。原生桥在 UI 线程调用 PHP 分派函数，并将响应交回发起请求的页面。阻塞分派函数会影响该线程上的所有窗口。
 
 前端资源全部经 `embedded-files: ui` 打进单文件二进制，经 `typephp://asset/ui/...` 加载；CSP 禁止外部连接。
 本地内置 jQuery 3.6.0（MIT，`ui/vendor/jquery.min.js` 与 `LICENSE.jquery.txt`），不依赖 CDN；导航、详情子页、数据库 tab 与扩展详情等关键事件委托保持原生实现，避免可选库加载失败时中断 `app.js` 初始化。
@@ -23,17 +23,23 @@ FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥�
 
 [第四期离线发布与恢复](RELEASE.md) 覆盖版本同步、三端打包入口、运行库检查、签名选项和 ZIP 更新回滚。
 
+[第五期 Desktop SDK](../framework/README.md) 提供应用宿主、命令注册、按窗口授权与可选插件。在仓库根目录运行 `python3 -B scripts/export-sdk.py` 生成 `dist/typephp-desktop-sdk.zip`。源码包包含三端示例配置和离线测试，使用方自行提供 TypePHP 工具链与各平台依赖。
+
+2026-12-30 在 Linux x86-64 上将 SDK ZIP 解压到独立目录，完成示例编译和双窗口图形自检。核对符号表，示例包含注册表和多窗口宿主，未链接 FlyEnv 路由或三个系统插件的 PHP 绑定。FlyEnv 增加 REGISTRY_SELFTEST，覆盖后台任务授权和伪造主窗口来源的拒绝路径。两个 Linux 包均通过临时安装、图形自检和卸载测试。ZIP 安装器也通过了错误升级拒绝测试。macOS 和 Windows 尚未原生构建验证。
+
 ### 1.1 基础库与应用层的分层边界
 
 各层按构建目标组合，示例无需链接 FlyEnv 应用层。
 
 | 层次 | 文件 | 职责 | 依赖 |
 |---|---|---|---|
-| 基础库 | `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/linux/`、`cpp/macos/`、`cpp/windows/` | 纯通用 WebView C ABI：窗口生命周期、窗口事件与控制、原生对话框、自定义协议资源 provider、CSP 注入、托盘/剪贴板/通知、通用 DOM `webview:event` 事件通道；通用辅助 `webview_mime_for()`、`webview_inject_csp()`、`webview_parse_tray_menu()` | 仅平台系统库，不依赖 PHP 或 FlyEnv |
-| 通用桥 | `cpp/webview_ipc.h`、`framework/` | 共用 JS 协议，双窗口示例使用独立 PHP 宿主管理窗口和定向事件 | WebView C ABI，PHP 绑定依赖 PHPX |
+| 基础库 | `framework/webview/webview.h`、`framework/webview/webview_common.cc`、`framework/webview/linux/`、`framework/webview/macos/`、`framework/webview/windows/` | 纯通用 WebView C ABI：窗口生命周期、窗口事件与控制、原生对话框、自定义协议资源 provider、CSP 注入、托盘/剪贴板/通知、通用 DOM `webview:event` 事件通道；通用辅助 `webview_mime_for()`、`webview_inject_csp()`、`webview_parse_tray_menu()` | 仅平台系统库，不依赖 PHP 或 FlyEnv |
+| SDK 核心 | `framework/webview/webview_ipc.h`、`framework/core/` | JS 协议、命令注册、来源授权、分派与错误响应 | PHP、WebView C ABI |
+| 通用宿主 | `framework/host/` | 管理窗口、定向事件与子窗口销毁 | WebView C ABI、PHPX |
+| 可选插件 | `framework/plugins/` | 对话框、剪贴板和通知的 PHP 命令与原生绑定 | SDK 核心及宿主提供的窗口查找函数 |
 | 应用层 | `cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php`、`src/` | FlyEnv 的 PHP 命令分派、CSP 策略、内嵌资源 scope、事件转发、headless 自检与 PHP 绑定 | 通过 `webview_bind()`、`webview_set_init_script()`、`webview_set_asset_provider()`、`webview_set_csp()` 使用基础库 |
 
-后端通过 `webview_set_init_script()` 注入宿主脚本、通过 `webview_emit()` 派发通用 `webview:event` DOM CustomEvent；应用层 JS 桥负责把它路由到 `window.typephp.on()`。基础库仅保留 `typephp://asset/` 资源协议约定，不出现 `window.typephp`、PHP 绑定或任何 `typephp_*` 应用符号。
+后端通过 `webview_set_init_script()` 注入宿主脚本、通过 `webview_emit()` 派发通用 `webview:event` DOM CustomEvent；SDK 的 JS 桥负责把它路由到 `window.typephp.on()`。基础库仅保留 `typephp://asset/` 资源协议约定，不出现 `window.typephp`、PHP 绑定或任何 `typephp_*` 应用符号。
 
 ## 2. 与 Tauri 的能力差距
 
@@ -41,12 +47,12 @@ FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥�
 |---|---|---|
 | 异步后端与事件推送 | Rust 线程池 + `invoke` 异步 + `AppHandle::emit` | TypePHP 工作线程、完成事件和状态查询 |
 | 窗口管理 | 多窗口、位置/尺寸/最大化/全屏/图标/显示器、窗口事件 | FlyEnv 仍为单窗口，独立示例支持主窗口和可重开的子窗口 |
-| 原生对话框 | `dialog` 插件（open/save/message/ask） | 无 |
+| 原生对话框 | `dialog` 插件（open/save/message/ask） | 可选对话框插件，含文件、目录、保存、消息和确认 |
 | 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 系统托盘 + 原生托盘菜单（无全局快捷键；macOS 另有最简 Quit 菜单） |
 | 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | `typephp://asset/` + CSP + 受白名单约束的导航 |
-| 安全模型 | capabilities + allowlist + scope + origin 校验 | 命令白名单 + origin 校验 + 资源 scope + 各命令防注入 |
+| 安全模型 | capabilities + allowlist + scope + origin 校验 | 宿主给定来源、按窗口授权、资源范围和参数检查 |
 | 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知、单实例（打印/拖拽/深度链接未做） |
-| 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | 无；三端手动构建拷贝 exe，退出前回收工作线程 |
+| 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | ZIP、DEB、macOS 应用包、可选签名和离线回滚，退出前回收工作线程 |
 
 ## 3. 第一期最小补齐集（4 项）
 
@@ -75,7 +81,7 @@ FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥�
 - C API：`webview_navigate(w, url)`、`webview_set_csp(w, csp)`、`webview_set_asset_provider(w, provider, userdata)`。
 - 自定义协议 `typephp://asset/<项目根相对路径>`：三端注册 URI scheme handler，统一通过 `typephp_asset_read(string $path): string` 回调读取 `embedded-files` 内存归档，不必写回磁盘；替代启动时全量 HTML 内联。
 - CSP：在 `webview_set_html` 注入 `<meta http-equiv="Content-Security-Policy">`，限制默认源与外连。
-- 命令白名单与 origin 校验：JS 桥随请求携带 `origin`，IPC 分发前校验命令白名单（由 `Router.php` 的枚举集合生成）与合法 origin。
+- 注册与授权由 `src/Router.php` 配置。来源选取独立于 JS 请求字段，FlyEnv 主窗口使用 main，后台任务使用 worker。注册表根据 `typephp_job_commands()` 生成工作线程权限，禁止从后台再次启动任务或访问系统插件。
 
 ## 4. 第二期：托盘、剪贴板、系统通知与单实例
 
@@ -83,7 +89,7 @@ FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥�
 
 - C API：`webview_tray_set_icon(w, icon_data, icon_len)`、`webview_tray_set_tooltip`、`webview_tray_set_menu`、`webview_tray_show`、`webview_tray_hide`、`webview_on_tray_event`。
 - 图标直接来自 `embedded-files` 内存字节（Windows `ui/assets/tray.ico`，Linux/macOS `ui/assets/logo.png`），不写回磁盘。
-- 菜单 JSON：`[{"id":"show","label":"Show Window"},{"id":"quit","label":"Quit"}]`，最多 16 项，由 `cpp/webview.h` 的 `webview_parse_tray_menu()` 统一解析。
+- 菜单 JSON：`[{"id":"show","label":"Show Window"},{"id":"quit","label":"Quit"}]`，最多 16 项，由 `framework/webview/webview.h` 的 `webview_parse_tray_menu()` 统一解析。
 - 三端实现：Linux `GtkStatusIcon` + `GtkMenu`（GdkPixbufLoader 从 PNG 字节构造图标）、macOS `NSStatusItem` + `NSMenu`（`NSImage initWithData:`）、Windows `Shell_NotifyIconW` + `CreatePopupMenu`（`CreateIconFromResourceEx` 直接从 ICO 字节构造 HICON）。
 - 事件以 `tray_event` 推送到前端：`{"event":"click"}` / `double_click` / `right_click` / `{"event":"menu","id":"..."}`；IPC 命令 `tray_set`、`tray_show`、`tray_hide`、`window_focus`。
 
@@ -112,7 +118,7 @@ FlyEnv 和示例共用 `cpp/webview_ipc.h` 注入的 window.typephp。原生桥�
 
 ## 6. 实现状态（2026-12-25）
 
-第一期四项 + 第二期四项已落地到 `cpp/webview.h`、`cpp/webview_common.cc`、`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
+第一期四项 + 第二期四项已落地到 `framework/webview/webview.h`、`framework/webview/webview_common.cc`、`cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php` 与三端后端：
 
 - 事件通道：`webview_emit`、`webview_on_event`、`webview_eval` 线程安全派发；JS 桥新增 `on/off/_emit` 与 `invoke(..., {timeout, signal})`；PHP 侧 `typephp_webview_on_event()` 把窗口事件推给前端 `window_event`。
 - 窗口控制：`webview_close`、`webview_set_position`、`webview_center`、`webview_maximize`、`webview_minimize`、`webview_fullscreen`、`webview_focus`；`close_requested` 回调返回 0 可阻止关闭。

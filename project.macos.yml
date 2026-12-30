@@ -7,10 +7,12 @@ cxx-std: c++17
 sources:
   - src
   - cpp
-
-ignore:
-  - cpp/linux
-  - cpp/windows
+  - framework/plugins/clipboard
+  - framework/plugins/dialog
+  - framework/plugins/notification
+  - framework/core
+  - framework/webview/webview_common.cc
+  - framework/webview/macos
 
 embedded-files:
   - ui

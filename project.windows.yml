@@ -9,11 +9,12 @@ no-console: true
 sources:
   - src
   - cpp
-
-# Other platforms' WebView backends are built with project.linux.yml or project.macos.yml.
-ignore:
-  - cpp/linux
-  - cpp/macos
+  - framework/plugins/clipboard
+  - framework/plugins/dialog
+  - framework/plugins/notification
+  - framework/core
+  - framework/webview/webview_common.cc
+  - framework/webview/windows
 
 embedded-files:
   - ui

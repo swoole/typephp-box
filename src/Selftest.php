@@ -395,6 +395,25 @@ function typephp_selftest_threads(): bool
     return $ok && $released['state'] === 'failed';
 }
 
+function typephp_selftest_registry(): bool
+{
+    $routes = typephp_registry();
+    foreach (typephp_job_commands() as $command) {
+        if (!desktop_allowed($routes, 'worker', (string)$command)) {
+            return false;
+        }
+    }
+    foreach (['dialog_open', 'clipboard_read', 'notify', 'service_start', 'async_job_start'] as $cmd) {
+        if (!desktop_allowed($routes, 'main', $cmd) || desktop_allowed($routes, 'worker', $cmd)
+            || desktop_allowed($routes, 'other', $cmd)) {
+            return false;
+        }
+    }
+    $denied = desktop_dispatch($routes, 'worker', '{"id":1,"cmd":"clipboard_read","source":"main"}');
+    $reply = json_decode($denied, true);
+    return is_array($reply) && $reply['ok'] === false && $reply['error'] === 'command not allowed';
+}
+
 function typephp_run_selftests(): bool
 {
     if (!typephp_is_selftest()) {
@@ -411,7 +430,9 @@ function typephp_run_selftests(): bool
             && file_put_contents($home . '/etc/php-fpm.conf', "pm.max_children = 3\n") !== false) {
             $navigationOk = typephp_selftest_navigation();
             echo 'NAV_SELFTEST=' . ($navigationOk ? 'ok' : 'fail') . "\n";
-            $ok = typephp_ipc_selftest() && $navigationOk;
+            $registryOk = typephp_selftest_registry();
+            echo 'REGISTRY_SELFTEST=' . ($registryOk ? 'ok' : 'fail') . "\n";
+            $ok = $registryOk && typephp_ipc_selftest() && $navigationOk;
             if ($ok) {
                 $ok = typephp_selftest_containers();
                 echo 'CONTAINER_SELFTEST=' . ($ok ? 'ok' : 'fail') . "\n";

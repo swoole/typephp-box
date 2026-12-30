@@ -15,7 +15,15 @@ static std::string g_dispatcher;
 static bool g_selftest = false;
 static bool g_selftest_passed = false;
 static std::string g_initial_csp;
+// Workers only post events through g_webview and are joined before destruction.
 static webview_t *g_webview = NULL;
+static std::thread::id g_ui_thread;
+
+webview_t *desktop_window(const char *label) {
+    return std::this_thread::get_id() == g_ui_thread && strcmp(label, "main") == 0
+        ? g_webview : nullptr;
+}
+
 static std::string g_event_handler;
 static std::atomic<bool> g_selftest_watchdog_stop{false};
 static std::thread g_selftest_watchdog;
@@ -88,13 +96,6 @@ static int typephp_on_window_event(webview_t *w, int type,
     return result.toInt() != 0;
 }
 
-static void typephp_on_dialog_result(webview_t *w, const char *result_json,
-                                     void *userdata) {
-    (void)userdata;
-    if (result_json == NULL) return;
-    webview_emit(w, "dialog_result", result_json);
-}
-
 static void typephp_on_tray_event(webview_t *w, const char *event_json,
                                   void *userdata) {
     (void)userdata;
@@ -139,6 +140,14 @@ Int php_webview_open(String title, String html, Int width, Int height,
         return 1;
     }
     g_dispatcher = std::string(dispatcher.data(), dispatcher.length());
+    // Preserve the WebView2 profile and single-instance keys across upgrades.
+    webview_app.name = title.data();
+    webview_app.profile = "FlyEnvWebView2";
+#ifdef _WIN32
+    webview_app.instance_prefix = "TypePHPFlyEnv";
+#else
+    webview_app.instance_prefix = "flyenv";
+#endif
     if (!g_selftest && !webview_single_instance_acquire("typephp-flyenv")) {
         printf("SINGLE_INSTANCE=existing\n");
         fflush(stdout);
@@ -149,6 +158,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
         if (!g_selftest) webview_single_instance_release();
         return 0;
     }
+    g_ui_thread = std::this_thread::get_id();
     g_webview = w;
     webview_set_title(w, title.data());
     if (g_initial_geometry.active) {
@@ -221,44 +231,6 @@ void php_webview_quit() {
     }
 }
 
-void php_webview_dialog_open(String title, String default_dir,
-                             String filters_json, Int multiple) {
-    if (g_webview != NULL) {
-        webview_dialog_open(g_webview, title.data(), default_dir.data(),
-                            filters_json.data(), static_cast<int>(multiple),
-                            typephp_on_dialog_result, NULL);
-    }
-}
-
-void php_webview_dialog_select_dir(String title, String default_dir) {
-    if (g_webview != NULL) {
-        webview_dialog_select_dir(g_webview, title.data(), default_dir.data(),
-                                  typephp_on_dialog_result, NULL);
-    }
-}
-
-void php_webview_dialog_save(String title, String default_path,
-                             String filters_json) {
-    if (g_webview != NULL) {
-        webview_dialog_save(g_webview, title.data(), default_path.data(),
-                            filters_json.data(), typephp_on_dialog_result, NULL);
-    }
-}
-
-void php_webview_dialog_message(String title, String message, Int kind) {
-    if (g_webview != NULL) {
-        webview_dialog_message(g_webview, title.data(), message.data(),
-                               static_cast<int>(kind));
-    }
-}
-
-void php_webview_dialog_confirm(String title, String message) {
-    if (g_webview != NULL) {
-        webview_dialog_confirm(g_webview, title.data(), message.data(),
-                               typephp_on_dialog_result, NULL);
-    }
-}
-
 void php_webview_navigate(String url) {
     if (g_webview != NULL) {
         webview_navigate(g_webview, url.data());
@@ -307,28 +279,6 @@ void php_webview_tray_show() {
 void php_webview_tray_hide() {
     if (g_webview != NULL) {
         webview_tray_hide(g_webview);
-    }
-}
-
-String php_webview_clipboard_read() {
-    char *text = NULL;
-    if (g_webview == NULL || !webview_clipboard_read(g_webview, &text) || text == NULL) {
-        return String("");
-    }
-    String result(text);
-    free(text);
-    return result;
-}
-
-void php_webview_clipboard_write(String text) {
-    if (g_webview != NULL) {
-        webview_clipboard_write(g_webview, text.data());
-    }
-}
-
-void php_webview_notify(String title, String message) {
-    if (g_webview != NULL) {
-        webview_notify(g_webview, title.data(), message.data());
     }
 }
 

@@ -27,15 +27,12 @@ function typephp_open_external_tool(string $script): void
 
 /** The only operations a worker may dispatch. UI and service mutations stay on
  *  the owning thread. Project registry operations share a serial lane. */
-function typephp_job_command(string $kind): string
+function typephp_job_commands(): array
 {
     $commands = [
         'package_inventory' => 'apt', 'service_inventory' => 'systemd',
         'docker_inventory' => 'docker', 'warmup' => 'app_info',
     ];
-    if (isset($commands[$kind])) {
-        return $commands[$kind];
-    }
     $reads = [
         'app_info', 'php_list', 'runtimes', 'php_detail', 'phpini_get', 'extension_list',
         'extension_detail', 'fpm_status', 'nginx_status', 'logs', 'databases',
@@ -44,7 +41,16 @@ function typephp_job_command(string $kind): string
         'db_sql_tables', 'db_sql_query', 'db_sql_schema',
         'projects', 'project_add', 'project_remove', 'project_refresh',
     ];
-    return in_array($kind, $reads, true) ? $kind : '';
+    foreach ($reads as $read) {
+        $commands[$read] = $read;
+    }
+    return $commands;
+}
+
+function typephp_job_command(string $kind): string
+{
+    $commands = typephp_job_commands();
+    return (string)($commands[$kind] ?? '');
 }
 
 /** A function static belongs to the current TypePHP request. Only the two
@@ -81,7 +87,7 @@ function typephp_job_execute(string $kind, array $args): array
         throw new RuntimeException('unknown async job kind');
     }
     $request = ['id' => 1, 'cmd' => $cmd, 'payload' => $args, 'origin' => 'about:blank'];
-    $response = json_decode(typephp_dispatch((string)json_encode($request)), true);
+    $response = json_decode(desktop_dispatch(typephp_registry(), 'worker', (string)json_encode($request)), true);
     if (!is_array($response) || ($response['ok'] ?? false) !== true || !is_array($response['result'] ?? null)) {
         throw new RuntimeException((string)($response['error'] ?? 'invalid worker response'));
     }

@@ -52,35 +52,3 @@ function typephp_webview_on_event(string $event_json): int
     }
     return 1;
 }
-
-/** Only inline/about/typephp origins may invoke backend commands. */
-function typephp_origin_allowed(string $origin): bool
-{
-    if ($origin === '' || $origin === 'about:blank') {
-        return true;
-    }
-    return strpos($origin, 'typephp://') === 0;
-}
-
-/** Framework-level allowlist; enum cases and explicit commands only. */
-function typephp_command_allowed(string $cmd): bool
-{
-    if ($cmd === 'theme_set' || $cmd === 'lang_set' || $cmd === 'warmup_start'
-        || $cmd === 'selection_set' || $cmd === 'async_job_start' || $cmd === 'async_job_status' || $cmd === 'async_job_cancel'
-        || $cmd === 'dialog_open' || $cmd === 'dialog_select_dir'
-        || $cmd === 'dialog_save' || $cmd === 'dialog_message'
-        || $cmd === 'dialog_confirm' || $cmd === 'window_close' || $cmd === 'window_navigate'
-        || $cmd === 'window_focus' || $cmd === 'tray_set' || $cmd === 'tray_show'
-        || $cmd === 'tray_hide' || $cmd === 'clipboard_read' || $cmd === 'clipboard_write'
-        || $cmd === 'notify' || $cmd === 'db_sql_tables' || $cmd === 'db_sql_schema'
-        || $cmd === 'db_sql_query' || $cmd === 'window_state_save') {
-        return true;
-    }
-    if (SystemActionId::tryFrom($cmd) !== null) {
-        return true;
-    }
-    if (ModuleId::tryFrom($cmd) !== null) {
-        return true;
-    }
-    return ActionId::tryFrom($cmd) !== null;
-}

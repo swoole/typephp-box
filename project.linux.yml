@@ -7,11 +7,12 @@ cxx-std: c++17
 sources:
   - src
   - cpp
-
-# macOS WKWebView and Windows WebView2 backends use their own project YAML.
-ignore:
-  - cpp/macos
-  - cpp/windows
+  - framework/plugins/clipboard
+  - framework/plugins/dialog
+  - framework/plugins/notification
+  - framework/core
+  - framework/webview/webview_common.cc
+  - framework/webview/linux
 
 embedded-files:
   - ui
