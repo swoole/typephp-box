@@ -33,12 +33,21 @@ function typephp_registry(): array
             'async_job_status' => ['payload' => '{ job_id: string }'],
             'async_job_cancel' => ['payload' => '{ job_id: string }'],
         ]),
+        desktop_interaction_plugin([
+            'zh' => ['title' => 'FlyEnv', 'items' => [
+                'projects' => '项目管理', 'logs' => '日志', 'display' => '移到下一显示器并居中', 'quit' => '退出',
+            ]],
+            'en' => ['title' => 'FlyEnv', 'items' => [
+                'projects' => 'Projects', 'logs' => 'Logs', 'display' => 'Center on next display', 'quit' => 'Quit',
+            ]],
+        ]),
         desktop_clipboard_plugin(),
         desktop_notification_plugin($title),
         desktop_dialog_plugin($title),
     ];
     $routes = desktop_registry($plugins, [
         'main' => array_merge($commands, [
+            'menu_set', 'monitors', 'monitor_center',
             'clipboard_read', 'clipboard_write', 'notify', 'dialog_open', 'dialog_select_dir',
             'dialog_save', 'dialog_message', 'dialog_confirm',
         ]),

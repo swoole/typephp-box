@@ -11,6 +11,7 @@ sources:
   - framework/plugins/dialog
   - framework/plugins/notification
   - framework/core
+  - framework/plugins/interaction
   - framework/webview/webview_common.cc
   - framework/webview/macos
 
@@ -29,6 +30,7 @@ cxx-flags:
   - -pthread
 
 ld-flags:
+  - -framework Carbon
   - -framework AppKit
   - -framework WebKit
   - -framework Foundation

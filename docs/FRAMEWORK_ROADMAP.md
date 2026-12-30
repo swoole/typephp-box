@@ -31,6 +31,8 @@ FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typeph
 
 2026-12-30 在 Linux x86-64 上，从 SDK 源码包创建单窗口项目，验证一次刷新同时加载 HTML、CSS 和 JS 改动，PHP 计数跨刷新保留。调试面板通过成功、失败、隐私和清空检查。双窗口示例及 FlyEnv 普通版通过图形自检，ZIP 和 DEB 通过隔离安装与卸载。三个项目的声明通过 TypeScript 严格检查。macOS 和 Windows 暂未进行原生验证。
 
+[第七期桌面交互](../framework/README.md) 提供原生菜单、全局快捷键、文件拖放、应用链接接收和显示器管理。FlyEnv 主窗口可切换中英文菜单、打开项目和日志、移动到下一显示器及退出。[双窗口示例](DUAL_WINDOW.md) 演示全部六个插件命令，日志子窗口仍只读。Linux X11 已验证菜单激活、快捷键注册和释放、显示器定位、启动链接和窗口权限。文件列表和快捷键按下在测试内模拟，跨物理显示器、原生 Wayland、macOS 及 Windows 尚未实测。
+
 ### 1.1 基础库与应用层的分层边界
 
 各层按构建目标组合，示例无需链接 FlyEnv 应用层。
@@ -40,7 +42,7 @@ FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typeph
 | 基础库 | `framework/webview/webview.h`、`framework/webview/webview_common.cc`、`framework/webview/linux/`、`framework/webview/macos/`、`framework/webview/windows/` | 纯通用 WebView C ABI：窗口生命周期、窗口事件与控制、原生对话框、自定义协议资源 provider、CSP 注入、托盘/剪贴板/通知、通用 DOM `webview:event` 事件通道；通用辅助 `webview_mime_for()`、`webview_inject_csp()`、`webview_parse_tray_menu()` | 仅平台系统库，不依赖 PHP 或 FlyEnv |
 | SDK 核心 | `framework/webview/webview_ipc.h`、`framework/core/` | JS 协议、命令注册、来源授权、分派与错误响应 | PHP、WebView C ABI |
 | 通用宿主 | `framework/host/` | 管理窗口、定向事件与子窗口销毁 | WebView C ABI、PHPX |
-| 可选插件 | `framework/plugins/` | 对话框、剪贴板和通知的 PHP 命令与原生绑定 | SDK 核心及宿主提供的窗口查找函数 |
+| 可选插件 | `framework/plugins/` | 对话框、剪贴板、通知和桌面交互的 PHP 命令与原生绑定 | SDK 核心及宿主提供的窗口查找函数 |
 | 应用层 | `cpp/flyenv_bridge.h`、`cpp/flyenv_bridge.cc`、`cpp/webview.stub.php`、`src/` | FlyEnv 的 PHP 命令分派、CSP 策略、内嵌资源 scope、事件转发、headless 自检与 PHP 绑定 | 通过 `webview_bind()`、`webview_set_init_script()`、`webview_set_asset_provider()`、`webview_set_csp()` 使用基础库 |
 
 后端通过 `webview_set_init_script()` 注入宿主脚本、通过 `webview_emit()` 派发通用 `webview:event` DOM CustomEvent；SDK 的 JS 桥负责把它路由到 `window.typephp.on()`。基础库仅保留 `typephp://asset/` 资源协议约定，不出现 `window.typephp`、PHP 绑定或任何 `typephp_*` 应用符号。
@@ -52,10 +54,10 @@ FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typeph
 | 异步后端与事件推送 | Rust 线程池 + `invoke` 异步 + `AppHandle::emit` | TypePHP 工作线程、完成事件和状态查询 |
 | 窗口管理 | 多窗口、位置/尺寸/最大化/全屏/图标/显示器、窗口事件 | FlyEnv 仍为单窗口，独立示例支持主窗口和可重开的子窗口 |
 | 原生对话框 | `dialog` 插件（open/save/message/ask） | 可选对话框插件，含文件、目录、保存、消息和确认 |
-| 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 系统托盘 + 原生托盘菜单（无全局快捷键；macOS 另有最简 Quit 菜单） |
+| 菜单与托盘 | 原生菜单、系统托盘、全局快捷键 | 原生菜单组和托盘菜单，可按需注册一个全局快捷键（Linux 依赖 X11） |
 | 资源与导航 | 自定义协议 `tauri://`、asset scope、CSP | `typephp://asset/` + CSP + 受白名单约束的导航 |
 | 安全模型 | capabilities + allowlist + scope + origin 校验 | 宿主给定来源、按窗口授权、资源范围和参数检查 |
-| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知、单实例（打印/拖拽/深度链接未做） |
+| 系统 API | 剪贴板、通知、打印、拖拽、深度链接、单实例 | 剪贴板、系统通知、单实例、文件拖放和链接接收，尚缺打印和自动配置协议关联 |
 | 生命周期与发布 | 生命周期钩子、bundler、代码签名、自动更新、dev server | ZIP、DEB、macOS 应用包、可选签名和离线回滚，退出前回收工作线程 |
 
 ## 3. 第一期最小补齐集（4 项）

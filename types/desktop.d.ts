@@ -50,6 +50,9 @@ interface DesktopCommands {
   "fpm_stop": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "lang_set": { windows: "main"; args: [payload: { lang: "zh" | "en" }, options?: DesktopInvokeOptions]; result: { lang: "zh" | "en" } };
   "logs": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
+  "menu_set": { windows: "main"; args: [payload: { preset: string }, options?: DesktopInvokeOptions]; result: { ok: boolean } };
+  "monitor_center": { windows: "main"; args: [payload: { index: number }, options?: DesktopInvokeOptions]; result: { ok: boolean } };
+  "monitors": { windows: "main"; args: [payload?: undefined, options?: DesktopInvokeOptions]; result: { displays: { x: number; y: number; width: number; height: number; primary: boolean; current: boolean }[] } };
   "nginx_status": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };
   "notify": { windows: "main"; args: [payload: { title?: string; message: string }, options?: DesktopInvokeOptions]; result: { shown: boolean } };
   "php_detail": { windows: "main"; args: [payload?: Record<string, unknown>, options?: DesktopInvokeOptions]; result: unknown };

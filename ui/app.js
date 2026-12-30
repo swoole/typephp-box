@@ -389,6 +389,9 @@
 
   function applyLang(next, persist) {
     lang = next === 'en' ? 'en' : 'zh';
+    if (window.typephp && window.typephp.invoke) {
+      window.typephp.invoke('menu_set', {preset: lang}).catch(function () {});
+    }
     document.documentElement.setAttribute('lang', lang);
     document.documentElement.setAttribute('data-lang', lang);
     document.querySelectorAll('[data-i18n]').forEach(function (el) {
@@ -589,6 +592,24 @@
     });
     window.addEventListener('blur', saveWindowState);
     window.addEventListener('beforeunload', saveWindowState);
+    window.typephp.on('menu_item', function (ev) {
+      if (ev.id === 'projects' || ev.id === 'logs') select(ev.id);
+      if (ev.id === 'quit') {
+        saveWindowState();
+        invoke('window_close', {force: true}).catch(function () {});
+      }
+      if (ev.id === 'display') {
+        invoke('monitors', {}).then(function (res) {
+          if (!res.displays.length) throw new Error();
+          var index = res.displays.findIndex(function (m) { return m.current; });
+          return invoke('monitor_center', {index: (index + 1) % res.displays.length});
+        }).then(function (res) {
+          if (!res.ok) throw new Error();
+        }).catch(function () {
+          showToast(lang === 'en' ? 'Cannot move window' : '当前环境无法移动窗口', 'error');
+        });
+      }
+    });
     window.typephp.on('tray_event', function (ev) {
       if (!ev || !ev.event) return;
       if (ev.event === 'click' || ev.event === 'double_click') {

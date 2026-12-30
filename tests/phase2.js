@@ -101,6 +101,25 @@ async function check() {
   assert.equal(next('window_state_save').args.width, 1300);
   assert.equal(timers.size, 0);
   assert.equal(requests.length, 0);
+  const selected = [];
+  ctx.select = id => selected.push(id);
+  events.menu_item({id: 'projects'});
+  events.menu_item({id: 'logs'});
+  events.menu_item({id: 'unknown'});
+  assert.deepEqual(selected, ['projects', 'logs']);
+  events.menu_item({id: 'display'});
+  next('monitors').resolve({displays: [{current: false}, {current: true}]});
+  await tick();
+  const move = next('monitor_center');
+  assert.equal(move.args.index, 0);
+  move.resolve({ok: true});
+  await tick();
+  events.menu_item({id: 'quit'});
+  next('window_state_save').resolve({});
+  const close = next('window_close');
+  assert.equal(close.args.force, true);
+  close.resolve({});
+  assert.equal(requests.length, 0);
   console.log('Phase 2 UI checks passed');
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });
