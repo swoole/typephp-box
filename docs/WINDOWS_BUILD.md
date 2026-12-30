@@ -36,7 +36,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\sc
 - `phpx/include/typephp_std_container.h` 具有 NativeContainerSlot。
 - `ext/php_sockets.dll`、开启线程支持的 `ext/php_swoole.dll` 以及其依赖。最终以应用的 `std::thread()` 运行测试为准。
 
-2026-12-30 已核对 [v0.11.0 的 Windows PHP 8.5.14 ZTS 资产](https://github.com/swoole/typephp/releases/tag/v0.11.0)，SHA-256 为 `5399a03550b014bf9cdf46f07eca5f40fd7930ae4c0c712b3e19b1cc1b980a6f`。该包缺少 php_swoole.dll 和 NativeContainerSlot，无法用于本版 Box。等待包含上述能力的完整 SDK。编译器日常 CI 只上传编译器和测试文件时，不能替代完整 SDK。
+当前固定 [TypePHP v0.12.0](https://github.com/swoole/typephp/releases/tag/v0.12.0) 的 `tpc_v0.12.0_windows_x64_php8.5.14-zts.zip`。ZIP 的 SHA-256 为 `830d7689aa75428259652611dbf570dfcfc9ae3cd35a794637126f6d93269c8b`。该 SDK 配套 PHPX v2.11.0 与开启线程的 Swoole 6.3.3 DLL。Windows 使用整套 SDK，Linux 与 macOS 从同一份 Swoole master 源码构建。Windows 不需要应用端另行编译扩展。
 
 ~~~powershell
 composer install --no-dev --prefer-dist --no-scripts --no-plugins
@@ -44,7 +44,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\sc
 python -B scripts/build-windows.py --runtime-dir C:\sdk\typephp
 ~~~
 
-[Windows 候选构建](../.github/workflows/windows-x64.yml) 接受 Compiler 正式版本标签和 ZIP 的 SHA-256。手动触发后从 swoole/typephp 的 GitHub Releases 下载并核对 SDK。构建成功后只上传 Box ZIP 和摘要到 Actions。
+[Windows 候选构建](../.github/workflows/windows-x64.yml) 在 main 和 release/box-0.1 分支的相关源码或构建配置变化时自动执行。从 swoole/typephp 的 GitHub Releases 下载 SDK 并在解压前核对 SHA-256。手动触发时需同时提供版本标签和对应 ZIP 的 SHA-256。专用 runner 使用逻辑 CPU 数。工作流在带空格和中文的临时目录安装最终 ZIP、执行无头自检、卸载并检查残留。全部通过后只上传 Box ZIP 和摘要到 Actions。
 
 脚本从同一个根目录设置 PHP_HOME 和 PHPX_HOME，直接调用该包的 tpc.exe 编译 project.windows.yml。项目使用 GUI 子系统，生成 `.build\desktop\typephp-box\app\typephp-box.exe`。运行时 DLL 按导入表递归收集，只允许 SDK、本机系统 DLL 和单独准备的 WebView2Loader。先加载 sockets 再加载线程扩展。便携包只收录应用、运行依赖、最小 php.ini、声明和版本清单。UI、vendor 与 composer.lock 内嵌。用户无需安装 PHP、PHPX 或 Composer。
 

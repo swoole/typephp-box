@@ -1,5 +1,22 @@
 name: Windows x64 candidate
 on:
+  push:
+    branches: [main, release/box-0.1]
+    paths:
+      - .github/workflows/windows-x64.yml
+      - desktop.py
+      - scripts/build-windows.py
+      - scripts/gui_sdk.py
+      - scripts/install.py
+      - scripts/package.py
+      - scripts/release_common.py
+      - project.*.yml
+      - composer.json
+      - composer.lock
+      - LICENSE
+      - 'src/**'
+      - 'ui/**'
+      - 'types/**'
   workflow_dispatch:
     inputs:
       compiler_tag:
@@ -12,6 +29,9 @@ on:
         type: string
 permissions:
   contents: read
+concurrency:
+  group: box-windows-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: windows-2022
@@ -34,17 +54,19 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.compiler_tag }}
-          SDK_SHA256: ${{ inputs.sdk_sha256 }}
+          TAG: ${{ inputs.compiler_tag || 'v0.12.0' }}
+          SDK_SHA256: ${{ inputs.sdk_sha256 || '830d7689aa75428259652611dbf570dfcfc9ae3cd35a794637126f6d93269c8b' }}
         run: |
           if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:SDK_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
             throw 'Invalid release tag or SHA-256'
           }
           $zip = Join-Path $env:RUNNER_TEMP 'compiler.zip'
+          Write-Host "Checking $env:TAG Windows x64 PHP 8.5 ZTS"
           gh release download $env:TAG --repo swoole/typephp --pattern "tpc_$($env:TAG)_windows_x64_php8.5.*-zts.zip" --output $zip
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SDK_SHA256) {
             throw 'SDK download or checksum failed'
           }
+          "Compiler $env:TAG SDK SHA-256 $env:SDK_SHA256" >> $env:GITHUB_STEP_SUMMARY
           $dir = Join-Path $env:RUNNER_TEMP 'compiler'
           Expand-Archive -LiteralPath $zip -DestinationPath $dir
           $roots = @(Get-ChildItem $dir -Directory)
@@ -58,6 +80,22 @@ jobs:
           & .\vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
           python -B scripts/build-windows.py --runtime-dir $env:BOX_SDK
           if ($LASTEXITCODE -ne 0) { throw 'Box build failed' }
+      - name: Install, launch and uninstall the ZIP under a path with spaces and Chinese characters
+        shell: pwsh
+        run: |
+          $zip = @(Get-ChildItem dist -Filter '*.zip' -File)
+          if ($zip.Count -ne 1) { throw 'Expected a single Box ZIP' }
+          $package = $zip[0]
+          $checksum = [IO.Path]::ChangeExtension($package.FullName, '.sha256')
+          $digest = (Get-FileHash $package.FullName -Algorithm SHA256).Hash
+          if ((Get-Content $checksum -Raw).Trim() -ne "$digest  $($package.Name)") {
+            throw 'Box ZIP checksum mismatch'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP '开发工具 TypePHP Box'
+          python -B scripts/install.py --root $dir install $package.FullName --sha256 $digest
+          if ($LASTEXITCODE -ne 0) { throw 'Portable ZIP self-test failed' }
+          python -B scripts/install.py --root $dir uninstall
+          if ($LASTEXITCODE -ne 0 -or (Get-ChildItem $dir -Force)) { throw 'ZIP uninstall failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: typephp-box-windows-x86_64-${{ github.sha }}
