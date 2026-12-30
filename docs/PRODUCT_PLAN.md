@@ -34,6 +34,12 @@ B1–B4 先打通主流程，B5 和 B6 的自动化随每批代码补充。开�
 
 专用 CI 按逻辑 CPU 数设置各构建工具及测试入口。本机遵守工作区串行、锁和内存约束。原生构建和图形验收分别记录，模拟测试不能代替操作系统实测。
 
+## 分发依赖
+
+三个平台均使用 TypePHP 的 embedded-files 内嵌 ui、vendor 和 composer.lock，打包自检要求 EMBEDDED_SELFTEST=ok。Linux 和 macOS 通过 php-builder 静态编入 PHP、扩展及 PHPX，检查最终依赖，拒绝动态 PHP 运行库。Linux 保留 GTK3、WebKitGTK 和系统库，macOS 使用系统 WKWebView。Windows 从同一份 TypePHP Compiler x64 ZTS 资产收集应用所需 DLL 和最小 php.ini，配套 WebView2Loader。系统提供 WebView2 Runtime。
+
+Box 自身的运行时只服务于应用。用户管理的 CLI、扩展和 FPM 仍按选择的 PHP 安装路径读取。没有安装 PHP 的机器必须能启动 Box 并显示空状态。
+
 ## 候选版验收单
 
 每个候选版记录提交、平台、运行库版本、构建任务链接、包摘要、测试结果和已知问题。按 [线程测试](THREADS.md) 和 [打包流程](RELEASE.md) 留存证据。

@@ -8,6 +8,8 @@ Linux、macOS、Windows 统一使用 TypePHP 的 `std::thread()`。项目使用 
 
 项目同时使用可在分支和循环中接收返回值的 Std 容器。使用包含 TypePHP `264a4bc1` 和 PHPX `fc40463` 两项改动的工具链，确保 `typephp_std_container.h` 提供 `NativeContainerSlot`。单独更新编译器会造成头文件不匹配。升级时应从新目录构建应用并运行容器自检。
 
+Linux 和 macOS 通过 php-builder 生成私有运行时。Box 的 desktop.py 给 Autoconf 传入 enable_swoole_thread=yes，见[线程选项报告](bugs/php-builder-threads.md)。更换选项时使用新的构建缓存。扩展启动探针的独立问题记录在[私有 PHP 启动报告](bugs/private-php-startup.md)。Windows 使用同一个 Compiler SDK 的 DLL 组合和应用目录中的 php.ini，详见 [Windows 构建](WINDOWS_BUILD.md)。
+
 ## 容器和数据读取
 
 - PHP 安装、扩展和日志源扫描直接返回含原生对象的向量。调用方在当前 PHP 请求内使用这些对象。跨线程的结果只包含普通数据。
@@ -57,7 +59,7 @@ TYPEPHP_IPC_SELFTEST=1 .build/desktop/typephp-box/app/typephp-box
 TYPEPHP_WEBVIEW_SELFTEST=3 .build/desktop/typephp-box/app/typephp-box
 ```
 
-无头测试要求退出码为 0，输出含 `NAV_SELFTEST=ok`、`IPC_SELFTEST=ok=54 failed=0 asset=ok`、`CONTAINER_SELFTEST=ok` 和 `THREAD_SELFTEST=ok`。测试实际创建线程，在临时目录中验证并发读写、项目修改顺序、排队与运行中取消、异常回传、重复取结果和退出回收。外部服务使用固定数据，禁止执行外部命令。
+无头测试要求退出码为 0，输出含 `EMBEDDED_SELFTEST=ok`、`NAV_SELFTEST=ok`、非零项且 failed=0 asset=ok 的 IPC 结果、`CONTAINER_SELFTEST=ok` 和 `THREAD_SELFTEST=ok`。测试实际创建线程，在临时目录中验证并发读写、项目修改顺序、排队与运行中取消、异常回传、重复取结果和退出回收。外部服务使用固定数据，禁止执行外部命令。
 
 图形测试还要求 `WEBVIEW_SELFTEST=ok`。它连续创建三个窗口，在慢任务运行时读取设置，取消慢任务，再验证 PHP 列表的完成事件与数据。该测试需要交互式桌面。
 

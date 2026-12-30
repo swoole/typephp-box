@@ -14,33 +14,22 @@ TypePHP Box 是基于 TypePHP GUI 的开发者桌面工具集。它可以管理�
 
 Box 通过 [GitHub Releases](https://github.com/swoole/typephp-box/releases) 提供安装包。首版 v0.1.0 开发中，优先验收 Linux x64，macOS 和 Windows 在各自通过验收后提供下载。详见[产品开发计划与验收单](docs/PRODUCT_PLAN.md)。
 
-## 从本地源码运行
+## 从源码构建
 
-把 `typephp-box` 与 `typephp-gui` 放在同一父目录。需要 Python 3.10+、匹配的 TypePHP 编译器、PHPX、ZTS Embed PHP 和线程运行时，具体版本见[线程与工具链](docs/THREADS.md)。Linux 示例配置面向 x86-64，需安装 GTK3、X11、WebKitGTK 4.1 开发包。macOS 需 Xcode 命令行工具。Windows 参见[构建说明](docs/WINDOWS_BUILD.md)。
+需要 Python 3.10+、Composer、匹配的 TypePHP 编译器和[线程工具链](docs/THREADS.md)。Box 本身不发布到 Packagist。请从干净检出安装锁定的 GUI 依赖，避免开发目录、符号链接和无关文件随 vendor 嵌入。
 
-先将 `PHP_HOME`、`PHPX_HOME` 设为本机安装前缀。在 Box 根目录运行以下命令。
+Linux x64 和 macOS 使用 php-builder 编译私有 ZTS PHP 8.5、所需扩展和 PHPX。PHPX_HOME 指向包含 sapi-static 的 PHPX 源码目录。PHP_BIN 只用于执行编译器，应支持 ZTS 且能在 -n 下加载 tokenizer。Linux 需要 GTK3、X11、WebKitGTK 4.1 开发包，macOS 需要 Xcode 命令行工具。Windows 使用[配套的 Compiler x64 ZTS 资产](docs/WINDOWS_BUILD.md)。
 
-```sh
+~~~sh
+composer install --no-dev --prefer-dist --no-plugins --no-scripts
 export TPC=/path/to/typephp-compiler/bin/tpc.php
-export PHP_BIN="$PHP_HOME/bin/php"
+export PHP_BIN=/path/to/zts/bin/php
+export PHPX_HOME=/path/to/phpx
 python3 -B desktop.py build
 python3 -B desktop.py run --no-build
-```
+~~~
 
-使用 `python3 -B desktop.py dev` 启动开发版并监听前端改动。工具优先使用 `TYPEPHP_GUI_HOME` 指定的目录，其次查找 `vendor/swoole/typephp-gui` 和同级 `../typephp-gui`。编译器也可放在同级 `typephp-compiler` 或 `compiler` 目录。普通版本输出到 `.build/desktop/typephp-box/app/`。
-
-## 开发时安装 GUI 依赖
-
-Box 不发布到 Packagist。GUI 包发布后，在 Box 源码根目录执行 `composer install` 安装构建依赖，再运行 `vendor/bin/tpg build` 和 `vendor/bin/tpg run --no-build`。从源码构建需单独准备工具链。
-
-发布前可在同级检出 GUI 的 `main` 分支，使用临时 Composer 清单验证本地依赖，仓库清单保持不变。
-
-```sh
-cp composer.json composer.local.json
-COMPOSER=composer.local.json composer config repositories.gui path ../typephp-gui
-COMPOSER=composer.local.json composer install
-vendor/bin/tpg dev
-```
+通过 Box 的 desktop.py 入口构建，以便传入线程配置。开发版使用 `python3 -B desktop.py dev`。普通版本输出到 `.build/desktop/typephp-box/app/`。面向分发的构建使用独立缓存、锁定的依赖和内嵌资源，过程见 [Linux 候选版工作流](.github/workflows/linux-x64.yml)。用户无需安装构建工具。Box 管理的本机 PHP 由用户自行安装，和应用内置运行时分开。
 
 ## 旧版数据
 
@@ -50,13 +39,16 @@ vendor/bin/tpg dev
 
 ## 回归验证
 
-以下命令在 Linux 运行。前两项无需编译，后几项使用本次源码构建的程序。最后一项需要图形桌面。
+以下命令在 Linux 运行。从 bin 变量开始使用本次源码构建的程序。最后一项需要图形桌面。
 
 ```sh
 python3 -B tests/composer.py
 python3 -B tests/phase4.py
+php -n tests/config-edit.php
+node tests/config-ui.js
 bin=.build/desktop/typephp-box/app/typephp-box
 python3 -B tests/box-data.py "$bin"
+python3 -B tests/php-workflow.py "$bin"
 python3 -B desktop.py types --check
 TYPEPHP_IPC_SELFTEST=1 "$bin"
 TYPEPHP_WEBVIEW_SELFTEST=3 "$bin"

@@ -6,6 +6,11 @@
 - 环境：TypePHP `0.12.0`（`src/Translator.php`），PHP 8.5.1 NTS，Linux x86-64，GCC 11
 - 编译命令：`php bin/tpc.php project.yml -O2 -j1 --no-progress -o ...`
 
+## Box 私有运行时
+
+- [php-builder 线程选项缺失](bugs/php-builder-threads.md)
+- [私有 PHP 启动崩溃](bugs/private-php-startup.md)
+
 ## 汇总
 
 | 编号 | 类型 | 严重度 | 标题 | 状态 |
