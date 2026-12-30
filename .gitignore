@@ -17,3 +17,5 @@
 /libmpdec++-4.0.1.dll
 /.build/
 /dist/
+/.desktop-dev-*.yml
+/__pycache__/

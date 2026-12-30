@@ -24,7 +24,15 @@ function typephp_registry(): array
     }
     $title = typephp_release_name();
     $plugins = [
-        desktop_plugin('flyenv', 'typephp_app_command', $commands),
+        desktop_plugin('flyenv', 'typephp_app_command', $commands, [], [
+            'theme_set' => ['payload' => '{ theme: "light" | "dark" }', 'result' => '{ theme: "light" | "dark" }'],
+            'lang_set' => ['payload' => '{ lang: "zh" | "en" }', 'result' => '{ lang: "zh" | "en" }'],
+            'window_focus' => ['payload' => 'void', 'result' => '{ ok: boolean }'],
+            'window_close' => ['payload' => '{ force?: boolean }', 'result' => '{ ok: boolean }'],
+            'async_job_start' => ['payload' => '{ kind: string; args?: Record<string, unknown>; refresh?: boolean }'],
+            'async_job_status' => ['payload' => '{ job_id: string }'],
+            'async_job_cancel' => ['payload' => '{ job_id: string }'],
+        ]),
         desktop_clipboard_plugin(),
         desktop_notification_plugin($title),
         desktop_dialog_plugin($title),

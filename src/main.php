@@ -8,22 +8,12 @@ function typephp_icon_url(string $name): string
     return 'typephp://asset/ui/assets/' . $base . '.' . $ext;
 }
 
-function main(): void
+function desktop_page(string $label): string
 {
-    if (getenv('TYPEPHP_RELEASE_INFO') === '1') {
-        echo (string)json_encode(typephp_release_info()) . "\n";
-        return;
-    }
-    if (typephp_is_selftest()) {
-        if (!typephp_run_selftests()) {
-            exit(1);
-        }
-        return;
-    }
     $nav = new Navigation();
-    $html = (string)file_get_contents(__DIR__ . '/../ui/index.html');
-    $css = (string)file_get_contents(__DIR__ . '/../ui/style.css');
-    $js = (string)file_get_contents(__DIR__ . '/../ui/app.js');
+    $html = desktop_ui_read(__DIR__ . '/../ui', 'index.html');
+    $css = desktop_ui_read(__DIR__ . '/../ui', 'style.css');
+    $js = desktop_ui_read(__DIR__ . '/../ui', 'app.js');
     $html = str_replace('<!--NAV-->', $nav->renderButtons(), $html);
     $themeFile = typephp_home_dir() . '/.typephp/flyenv-theme';
     $theme = is_file($themeFile) ? trim((string)file_get_contents($themeFile)) : 'dark';
@@ -76,6 +66,30 @@ function main(): void
         '<script>window.typephpIcons=' . (string)json_encode($iconMap) . ';</script>',
         $html
     );
+    return $html;
+}
+
+function main(): void
+{
+    if (getenv('TYPEPHP_DESKTOP_SCHEMA') === '1') {
+        desktop_print_schema(typephp_registry(), ['main']);
+        return;
+    }
+    if (getenv('TYPEPHP_RELEASE_INFO') === '1') {
+        $release = typephp_release_info();
+        if (desktop_dev_build() === 1) {
+            $release['development'] = true;
+        }
+        echo (string)json_encode($release) . "\n";
+        return;
+    }
+    if (typephp_is_selftest()) {
+        if (!typephp_run_selftests()) {
+            exit(1);
+        }
+        return;
+    }
+    $html = desktop_page('main');
     $windowFile = typephp_home_dir() . '/.typephp/flyenv-window';
     $width = 1180;
     $height = 760;

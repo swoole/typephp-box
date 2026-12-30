@@ -27,6 +27,10 @@ FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typeph
 
 2026-12-30 在 Linux x86-64 上将 SDK ZIP 解压到独立目录，完成示例编译和双窗口图形自检。核对符号表，示例包含注册表和多窗口宿主，未链接 FlyEnv 路由或三个系统插件的 PHP 绑定。FlyEnv 增加 REGISTRY_SELFTEST，覆盖后台任务授权和伪造主窗口来源的拒绝路径。两个 Linux 包均通过临时安装、图形自检和卸载测试。ZIP 安装器也通过了错误升级拒绝测试。macOS 和 Windows 尚未原生构建验证。
 
+[第六期开发工具](../framework/README.md) 提供单窗口和双窗口脚手架、统一构建与运行命令、前端整页热重载、窗口内 IPC 调试面板和 TypeScript 声明生成。仓库根目录运行 `python3 desktop.py dev` 开发 FlyEnv，`python3 desktop.py --dual dev` 开发示例。开发版与普通版使用不同的输出目录。FlyEnv 的 [IPC 声明](../types/desktop.d.ts) 覆盖所有公开命令名，尚未标注的结果类型为 `unknown`。
+
+2026-12-30 在 Linux x86-64 上，从 SDK 源码包创建单窗口项目，验证一次刷新同时加载 HTML、CSS 和 JS 改动，PHP 计数跨刷新保留。调试面板通过成功、失败、隐私和清空检查。双窗口示例及 FlyEnv 普通版通过图形自检，ZIP 和 DEB 通过隔离安装与卸载。三个项目的声明通过 TypeScript 严格检查。macOS 和 Windows 暂未进行原生验证。
+
 ### 1.1 基础库与应用层的分层边界
 
 各层按构建目标组合，示例无需链接 FlyEnv 应用层。

@@ -1,5 +1,6 @@
 #include <phpx.h>
 #include "flyenv_bridge.h"
+#include "../framework/core/preview.h"
 
 #include <atomic>
 #include <chrono>
@@ -11,6 +12,7 @@
 
 using namespace php;
 
+static DesktopPreview g_preview;
 static std::string g_dispatcher;
 static bool g_selftest = false;
 static bool g_selftest_passed = false;
@@ -42,6 +44,7 @@ static InitialGeometry g_initial_geometry;
 static void typephp_dispatch_message(const char *request_json, void *userdata) {
     static const bool debug = getenv("TYPEPHP_WEBVIEW_DEBUG") != NULL;
     webview_t *w = static_cast<webview_t *>(userdata);
+    if (g_preview.poll(w, request_json)) return;
     if (debug) {
         printf("IPC_REQUEST=%s\n", request_json);
         fflush(stdout);
@@ -81,7 +84,10 @@ static std::string typephp_call_dispatch(const std::string &request) {
 
 static int typephp_on_window_event(webview_t *w, int type,
                                    const char *detail_json, void *userdata) {
-    (void)w;
+    if (type == WEBVIEW_EVENT_DISPATCH) {
+        g_preview.dispatch(w, "main");
+        return 1;
+    }
     (void)userdata;
     const char *name = "close_requested";
     if (type == WEBVIEW_EVENT_RESIZE) name = "resize";
@@ -153,7 +159,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
         fflush(stdout);
         return 0;
     }
-    webview_t *w = webview_create(0, NULL);
+    webview_t *w = webview_create(DesktopPreview::enabled(), NULL);
     if (w == NULL) {
         if (!g_selftest) webview_single_instance_release();
         return 0;
@@ -175,7 +181,7 @@ Int php_webview_open(String title, String html, Int width, Int height,
     webview_set_asset_provider(w, typephp_asset_provider, NULL);
     webview_on_event(w, typephp_on_window_event, NULL);
     webview_on_tray_event(w, typephp_on_tray_event, NULL);
-    webview_set_init_script(w, TYPEPHP_BRIDGE_JS);
+    g_preview.install(w, "main");
     webview_bind(w, TYPEPHP_IPC_HANDLER, typephp_dispatch_message, w);
     const char *envCsp = getenv("TYPEPHP_WEBVIEW_CSP");
     const char *policy = envCsp && *envCsp ? envCsp : g_initial_csp.c_str();
