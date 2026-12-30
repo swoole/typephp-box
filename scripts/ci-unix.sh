@@ -3,7 +3,14 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 case "$RUNNER_OS" in
     Linux) jobs=$(nproc) ;;
-    macOS) jobs=$(sysctl -n hw.logicalcpu) ;;
+    macOS)
+        jobs=$(sysctl -n hw.logicalcpu)
+        # The private PHPX CMake build does not inherit Autoconf CPPFLAGS.
+        gmp=$(brew --prefix gmp)
+        mpfr=$(brew --prefix mpfr)
+        export CPLUS_INCLUDE_PATH="$gmp/include:$mpfr/include${CPLUS_INCLUDE_PATH:+:$CPLUS_INCLUDE_PATH}"
+        export LIBRARY_PATH="$gmp/lib:$mpfr/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
+        ;;
     *) exit 1 ;;
 esac
 export TYPEPHP_DEDICATED_CI=1 BUILD_JOBS=$jobs CMAKE_BUILD_PARALLEL_LEVEL=$jobs
