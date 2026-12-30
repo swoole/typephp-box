@@ -168,9 +168,8 @@ function typephp_probe_fpm(
     }
 
     if ($withDetails && $status->fpmBinary !== '' && $status->confPath !== '') {
-        $test = trim(typephp_shell_exec(
-            escapeshellarg($status->fpmBinary) . ' -t -y ' . escapeshellarg($status->confPath) . ' 2>&1'
-        ));
+        $cmd = escapeshellarg($status->fpmBinary) . ' -t -y ' . escapeshellarg($status->confPath) . ' 2>&1';
+        $test = trim(typephp_shell_exec(typephp_timeout_cmd('8s', $cmd)));
         $lines = explode("\n", $test);
         $status->configTest = trim((string)$lines[count($lines) - 1]);
     }
