@@ -1,0 +1,67 @@
+name: Windows x64 candidate
+on:
+  workflow_dispatch:
+    inputs:
+      compiler_tag:
+        description: TypePHP Compiler release tag with the complete Windows 8.5 ZTS SDK
+        required: true
+        type: string
+      sdk_sha256:
+        description: Expected SHA-256 of the Windows SDK ZIP
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      TYPEPHP_DEDICATED_CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+          tools: composer:v2
+      - name: Verify Compiler asset before extracting
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.compiler_tag }}
+          SDK_SHA256: ${{ inputs.sdk_sha256 }}
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:SDK_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Invalid release tag or SHA-256'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'compiler.zip'
+          gh release download $env:TAG --repo swoole/typephp --pattern "tpc_$($env:TAG)_windows_x64_php8.5.*-zts.zip" --output $zip
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:SDK_SHA256) {
+            throw 'SDK download or checksum failed'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'compiler'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $roots = @(Get-ChildItem $dir -Directory)
+          if ($roots.Count -ne 1) { throw 'Expected one SDK root' }
+          "BOX_SDK=$($roots[0].FullName)" >> $env:GITHUB_ENV
+      - name: Compile, relocate, check embedded assets and package
+        shell: pwsh
+        run: |
+          composer install --no-interaction --no-dev --prefer-dist --no-plugins --no-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Composer install failed' }
+          & .\vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
+          python -B scripts/build-windows.py --runtime-dir $env:BOX_SDK
+          if ($LASTEXITCODE -ne 0) { throw 'Box build failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typephp-box-windows-x86_64-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.sha256

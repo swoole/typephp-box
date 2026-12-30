@@ -44,6 +44,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\sc
 python -B scripts/build-windows.py --runtime-dir C:\sdk\typephp
 ~~~
 
+[Windows 候选构建](../.github/workflows/windows-x64.yml) 接受 Compiler 正式版本标签和 ZIP 的 SHA-256。手动触发后从 swoole/typephp 的 GitHub Releases 下载并核对 SDK。构建成功后只上传 Box ZIP 和摘要到 Actions。
+
 脚本从同一个根目录设置 PHP_HOME 和 PHPX_HOME，直接调用该包的 tpc.exe 编译 project.windows.yml。项目使用 GUI 子系统，生成 `.build\desktop\typephp-box\app\typephp-box.exe`。运行时 DLL 按导入表递归收集，只允许 SDK、本机系统 DLL 和单独准备的 WebView2Loader。先加载 sockets 再加载线程扩展。便携包只收录应用、运行依赖、最小 php.ini、声明和版本清单。UI、vendor 与 composer.lock 内嵌。用户无需安装 PHP、PHPX 或 Composer。
 
 打包自检清空 PHP 相关环境变量并限制 PATH，使用独立工作目录启动程序。验收还需在未安装开发工具的 Windows 桌面验证非 ASCII 路径、缺少 WebView2 Runtime、升级、回滚和卸载。可选代码签名见[发布说明](RELEASE.md)。
