@@ -1,4 +1,4 @@
-name: typephp-flyenv
+name: typephp-box
 version: 0.1.0
 # std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
@@ -6,14 +6,14 @@ cxx-std: c++17
 
 sources:
   - src
-  - cpp
-  - framework/plugins/clipboard
-  - framework/plugins/dialog
-  - framework/plugins/notification
-  - framework/core
-  - framework/plugins/interaction
-  - framework/webview/webview_common.cc
-  - framework/webview/macos
+  - vendor/swoole/typephp-gui/framework/host
+  - vendor/swoole/typephp-gui/framework/plugins/clipboard
+  - vendor/swoole/typephp-gui/framework/plugins/dialog
+  - vendor/swoole/typephp-gui/framework/plugins/notification
+  - vendor/swoole/typephp-gui/framework/core
+  - vendor/swoole/typephp-gui/framework/plugins/interaction
+  - vendor/swoole/typephp-gui/framework/webview/webview_common.cc
+  - vendor/swoole/typephp-gui/framework/webview/macos
 
 embedded-files:
   - ui
@@ -22,9 +22,9 @@ embedded-files:
 # Build on macOS with Xcode Command Line Tools installed:
 #   bash scripts/package-macos.sh
 # Direct double-click on the Unix binary opens Terminal.app; launch the
-# generated "dist/TypePHP FlyEnv.app" bundle instead (open "dist/TypePHP FlyEnv.app").
+# generated "dist/TypePHP Box.app" bundle instead (open "dist/TypePHP Box.app").
 # Run the headless IPC self-test with:
-#   TYPEPHP_IPC_SELFTEST=1 ./typephp-flyenv
+#   TYPEPHP_IPC_SELFTEST=1 .build/macos/typephp-box
 cxx-flags:
   - -Wall
   - -pthread

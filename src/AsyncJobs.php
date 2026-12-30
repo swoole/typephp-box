@@ -5,7 +5,7 @@ function typephp_async_job_valid_id(string $id): bool
     return preg_match('/^[0-9]{10}_[a-f0-9]{13}$/D', $id) === 1;
 }
 
-/** Only the user's external editor or terminal outlives FlyEnv. */
+/** Only the user's external editor or terminal outlives Box. */
 function typephp_open_external_tool(string $script): void
 {
     if (typephp_is_windows()) {

@@ -13,7 +13,7 @@ function typephp_find_install(std::vector<PhpInstallation> $installs, string $pa
 
 function typephp_saved_install_path(): string
 {
-    $file = typephp_home_dir() . '/.typephp/flyenv-install';
+    $file = typephp_box_dir() . '/install';
     if (!is_file($file)) {
         return '';
     }
@@ -29,14 +29,14 @@ function typephp_save_install_path(string $path): bool
     if (!typephp_is_absolute_path($path) || strpos($path, "\n") !== false || strpos($path, "\r") !== false) {
         return false;
     }
-    $dir = typephp_home_dir() . '/.typephp';
+    $dir = typephp_box_dir();
     if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
+        mkdir($dir, 0700, true);
     }
     if (!is_dir($dir)) {
         return false;
     }
-    return file_put_contents($dir . '/flyenv-install', $path . "\n", LOCK_EX) !== false;
+    return file_put_contents($dir . '/install', $path . "\n", LOCK_EX) !== false;
 }
 
 function typephp_cmd_install_target(std::vector<PhpInstallation> $installs, array $payload): ?PhpInstallation

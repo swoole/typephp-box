@@ -20,7 +20,7 @@ from release_common import ARCH, SYSTEM, digest, entry
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory(prefix='FlyEnv release test ')
+        tmp = tempfile.TemporaryDirectory(prefix='Box release test ')
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
         self.root = self.base / 'managed'
@@ -60,7 +60,7 @@ class ReleaseTests(unittest.TestCase):
     def test_windows_imports(self):
         sdk = self.base / 'sdk'
         sdk.mkdir()
-        exe = self.root / 'typephp-flyenv.exe'
+        exe = self.root / 'typephp-box.exe'
         exe.touch()
         for name in ('phpx.dll', 'php8ts.dll', 'libmpdec++-4.0.1.dll', 'WebView2Loader.dll'):
             (sdk / name).touch()

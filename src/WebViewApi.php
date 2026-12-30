@@ -52,3 +52,18 @@ function typephp_webview_on_event(string $event_json): int
     }
     return 1;
 }
+
+/** Only the native host supplies the window label. */
+function typephp_box_dispatch(string $source, string $request): string
+{
+    return desktop_dispatch(typephp_registry(), $source, $request);
+}
+
+function typephp_box_run(string $title, string $html, bool $selftest): int
+{
+    $release = typephp_release_info();
+    desktop_configure('typephp_asset_read', 'typephp_async_cleanup_all', 1, $selftest ? 1 : 0);
+    webview_on_event('typephp_webview_on_event');
+    webview_set_csp(typephp_default_csp());
+    return desktop_run((string)$release['id'], $title, $html, 'typephp_box_dispatch');
+}

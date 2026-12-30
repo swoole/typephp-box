@@ -1,5 +1,7 @@
 # TypePHP 桌面基础框架：与 Tauri 的能力对比及补齐规划
 
+> 历史评审。以下名称和路径沿用拆分前的目录结构，最后一个合并版本为 `4c57a73`。当前项目边界和运行方式见 [TypePHP Box 首页](../README.md)。
+
 记录日期：2026-12-25
 
 ## 1. 当前框架现状
@@ -12,7 +14,7 @@
 | macOS | WKWebView + AppKit | `framework/webview/macos/webview_macos.mm` |
 | Windows | WebView2 + Win32 | `framework/webview/windows/webview_win.cc` |
 
-[公共 C ABI](../framework/webview/webview.h) 包含窗口生命周期、事件、系统集成与资源接口。[第三期双窗口示例](DUAL_WINDOW.md) 复用三个平台后端，在同一事件循环内管理主窗口和只读日志窗口。
+公共 C ABI（`../framework/webview/webview.h`） 包含窗口生命周期、事件、系统集成与资源接口。第三期双窗口示例（`DUAL_WINDOW.md`） 复用三个平台后端，在同一事件循环内管理主窗口和只读日志窗口。
 
 FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typephp。原生桥在 UI 线程调用 PHP 分派函数，并将响应交回发起请求的页面。阻塞分派函数会影响该线程上的所有窗口。
 
@@ -23,15 +25,15 @@ FlyEnv 和示例共用 `framework/webview/webview_ipc.h` 注入的 window.typeph
 
 [第四期离线发布与恢复](RELEASE.md) 覆盖版本同步、三端打包入口、运行库检查、签名选项和 ZIP 更新回滚。
 
-[第五期 Desktop SDK](../framework/README.md) 提供应用宿主、命令注册、按窗口授权与可选插件。在仓库根目录运行 `python3 -B scripts/export-sdk.py` 生成 `dist/typephp-desktop-sdk.zip`。源码包包含三端示例配置和离线测试，使用方自行提供 TypePHP 工具链与各平台依赖。
+第五期 Desktop SDK（`../framework/README.md`） 提供应用宿主、命令注册、按窗口授权与可选插件。在仓库根目录运行 `python3 -B scripts/export-sdk.py` 生成 `dist/typephp-desktop-sdk.zip`。源码包包含三端示例配置和离线测试，使用方自行提供 TypePHP 工具链与各平台依赖。
 
 2026-12-30 在 Linux x86-64 上将 SDK ZIP 解压到独立目录，完成示例编译和双窗口图形自检。核对符号表，示例包含注册表和多窗口宿主，未链接 FlyEnv 路由或三个系统插件的 PHP 绑定。FlyEnv 增加 REGISTRY_SELFTEST，覆盖后台任务授权和伪造主窗口来源的拒绝路径。两个 Linux 包均通过临时安装、图形自检和卸载测试。ZIP 安装器也通过了错误升级拒绝测试。macOS 和 Windows 尚未原生构建验证。
 
-[第六期开发工具](../framework/README.md) 提供单窗口和双窗口脚手架、统一构建与运行命令、前端整页热重载、窗口内 IPC 调试面板和 TypeScript 声明生成。仓库根目录运行 `python3 desktop.py dev` 开发 FlyEnv，`python3 desktop.py --dual dev` 开发示例。开发版与普通版使用不同的输出目录。FlyEnv 的 [IPC 声明](../types/desktop.d.ts) 覆盖所有公开命令名，尚未标注的结果类型为 `unknown`。
+第六期开发工具（`../framework/README.md`） 提供单窗口和双窗口脚手架、统一构建与运行命令、前端整页热重载、窗口内 IPC 调试面板和 TypeScript 声明生成。仓库根目录运行 `python3 desktop.py dev` 开发 FlyEnv，`python3 desktop.py --dual dev` 开发示例。开发版与普通版使用不同的输出目录。FlyEnv 的 [IPC 声明](../types/desktop.d.ts) 覆盖所有公开命令名，尚未标注的结果类型为 `unknown`。
 
 2026-12-30 在 Linux x86-64 上，从 SDK 源码包创建单窗口项目，验证一次刷新同时加载 HTML、CSS 和 JS 改动，PHP 计数跨刷新保留。调试面板通过成功、失败、隐私和清空检查。双窗口示例及 FlyEnv 普通版通过图形自检，ZIP 和 DEB 通过隔离安装与卸载。三个项目的声明通过 TypeScript 严格检查。macOS 和 Windows 暂未进行原生验证。
 
-[第七期桌面交互](../framework/README.md) 提供原生菜单、全局快捷键、文件拖放、应用链接接收和显示器管理。FlyEnv 主窗口可切换中英文菜单、打开项目和日志、移动到下一显示器及退出。[双窗口示例](DUAL_WINDOW.md) 演示全部六个插件命令，日志子窗口仍只读。Linux X11 已验证菜单激活、快捷键注册和释放、显示器定位、启动链接和窗口权限。文件列表和快捷键按下在测试内模拟，跨物理显示器、原生 Wayland、macOS 及 Windows 尚未实测。
+第七期桌面交互（`../framework/README.md`） 提供原生菜单、全局快捷键、文件拖放、应用链接接收和显示器管理。FlyEnv 主窗口可切换中英文菜单、打开项目和日志、移动到下一显示器及退出。双窗口示例（`DUAL_WINDOW.md`） 演示全部六个插件命令，日志子窗口仍只读。Linux X11 已验证菜单激活、快捷键注册和释放、显示器定位、启动链接和窗口权限。文件列表和快捷键按下在测试内模拟，跨物理显示器、原生 Wayland、macOS 及 Windows 尚未实测。
 
 ### 1.1 基础库与应用层的分层边界
 

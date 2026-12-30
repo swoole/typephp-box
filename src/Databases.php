@@ -381,7 +381,7 @@ function typephp_db_sql_is_readonly(string $sql): bool
 /** Execute one read-only SQL statement via the local CLI using a temp SQL file. */
 function typephp_db_sql_exec(array $target, string $sql, bool $withHeader = false): array
 {
-    $sqlFile = (string)tempnam(sys_get_temp_dir(), 'flyenv-sql-');
+    $sqlFile = (string)tempnam(sys_get_temp_dir(), 'box-sql-');
     if ($sqlFile === '' || file_put_contents($sqlFile, $sql, LOCK_EX) !== strlen($sql)) {
         if ($sqlFile !== '') @unlink($sqlFile);
         return ['ok' => false, 'error' => 'cannot write temporary SQL file'];
@@ -473,7 +473,7 @@ function typephp_cmd_db_sql(array $payload, string $action): array
 /** Credentials are persisted only in the current user's home with 0600 permissions. */
 function typephp_db_credentials_path(): string
 {
-    return typephp_home_dir() . '/.typephp/flyenv-db-credentials.json';
+    return typephp_box_dir() . '/db-credentials.json';
 }
 
 function typephp_db_credentials_load(): array

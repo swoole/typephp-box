@@ -1,4 +1,4 @@
-name: typephp-flyenv
+name: typephp-box
 version: 0.1.0
 # std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
@@ -6,20 +6,20 @@ cxx-std: c++17
 
 sources:
   - src
-  - cpp
-  - framework/plugins/clipboard
-  - framework/plugins/dialog
-  - framework/plugins/notification
-  - framework/core
-  - framework/plugins/interaction
-  - framework/webview/webview_common.cc
-  - framework/webview/linux
+  - vendor/swoole/typephp-gui/framework/host
+  - vendor/swoole/typephp-gui/framework/plugins/clipboard
+  - vendor/swoole/typephp-gui/framework/plugins/dialog
+  - vendor/swoole/typephp-gui/framework/plugins/notification
+  - vendor/swoole/typephp-gui/framework/core
+  - vendor/swoole/typephp-gui/framework/plugins/interaction
+  - vendor/swoole/typephp-gui/framework/webview/webview_common.cc
+  - vendor/swoole/typephp-gui/framework/webview/linux
 
 embedded-files:
   - ui
 
 # Linux/WebKitGTK 4.1 + GTK3. Install with:
-#   sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev pkg-config
+#   sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libx11-dev pkg-config
 cxx-flags:
   - -Wall
   - -pthread

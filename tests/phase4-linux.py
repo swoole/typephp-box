@@ -25,13 +25,15 @@ def test(output, gui):
     sums = (output / (label + '.sha256')).read_text().splitlines()
     for path in (portable, deb):
         require(f'{digest(path)}  {path.name}' in sums, f'Checksum failure for {path}')
-    with tempfile.TemporaryDirectory(prefix='flyenv-install-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='box-install-') as tmp:
         root = Path(tmp)
         managed = root / 'portable installation'
         managed.mkdir()
         installer = Releases(managed)
         installer.install(portable, digest(portable))
         exe, _ = installer.checked(info['version'])
+        for name in ('typephp-box', 'typephp-gui', 'jquery'):
+            require((exe.parent / 'licenses' / (name + '.txt')).stat().st_size > 0, 'Missing notice ' + name)
         if gui:
             smoke(exe, info, gui=True)
         # A correctly transferred ZIP can still contain a stale binary.
@@ -83,6 +85,10 @@ def test(output, gui):
         launcher = target / 'usr/bin' / EXECUTABLE
         require(launcher.resolve().is_relative_to(target), 'Launcher points outside installation')
         require(digest(launcher) == digest(exe), 'Binary differs between packages')
+        for name in ('typephp-box', 'typephp-gui', 'jquery'):
+            notice = Path('licenses') / (name + '.txt')
+            require(digest(exe.parent / notice) == digest(launcher.resolve().parent / notice),
+                    'License differs between packages')
         for lib in ['libphp.so', 'libphpx.so']:
             require(digest(exe.parent / 'lib' / lib) == digest(launcher.resolve().parent / 'lib' / lib),
                     'Runtime differs between packages')

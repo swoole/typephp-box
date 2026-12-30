@@ -1,6 +1,6 @@
 <?php
 
-/** Persistent JSON cache under ~/.typephp/flyenv-cache.
+/** Persistent JSON cache under ~/.typephp/box/cache.
  *  TTL: -1 disables reading (force refresh), 0 means never expires. */
 function typephp_cache_file(string $key): string
 {
@@ -8,14 +8,14 @@ function typephp_cache_file(string $key): string
     if (typephp_is_windows()) {
         $safe = str_replace(':', '_', $safe);
     }
-    return typephp_home_dir() . '/.typephp/flyenv-cache/' . $safe . '.json';
+    return typephp_box_dir() . '/cache/' . $safe . '.json';
 }
 
 /** Clear volatile caches after a state-changing operation.
  *  Static probes (language runtimes, OS/CPU, php-config details) stay warm. */
 function typephp_cache_clear_dynamic(): void
 {
-    $dir = typephp_home_dir() . '/.typephp/flyenv-cache';
+    $dir = typephp_box_dir() . '/cache';
     $files = glob($dir . '/*.json');
     if (!is_array($files)) {
         return;
@@ -73,7 +73,7 @@ function typephp_write_json(string $file, array $data): bool
     if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return false;
     $encoded = (string)json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($encoded === '') return false;
-    $tmp = (string)@tempnam($dir, 'flyenv-');
+    $tmp = (string)@tempnam($dir, 'box-');
     if ($tmp === '') return false;
     if (@file_put_contents($tmp, $encoded, LOCK_EX) === strlen($encoded) && @rename($tmp, $file)) {
         return true;

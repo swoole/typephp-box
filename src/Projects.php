@@ -3,7 +3,7 @@
 /** Persistent project registry shared by the project view. */
 function typephp_projects_path(): string
 {
-    return typephp_home_dir() . '/.typephp/flyenv-projects.json';
+    return typephp_box_dir() . '/projects.json';
 }
 
 function typephp_projects_load(): array

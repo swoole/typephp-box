@@ -1,6 +1,6 @@
 <?php
 
-/** FlyEnv owns its business commands. SDK plugins are explicitly selected per build. */
+/** Box owns its business commands. SDK plugins are explicitly selected per build. */
 function typephp_registry(): array
 {
     static $routes = [];
@@ -24,7 +24,7 @@ function typephp_registry(): array
     }
     $title = typephp_release_name();
     $plugins = [
-        desktop_plugin('flyenv', 'typephp_app_command', $commands, [], [
+        desktop_plugin('box', 'typephp_app_command', $commands, [], [
             'theme_set' => ['payload' => '{ theme: "light" | "dark" }', 'result' => '{ theme: "light" | "dark" }'],
             'lang_set' => ['payload' => '{ lang: "zh" | "en" }', 'result' => '{ lang: "zh" | "en" }'],
             'window_focus' => ['payload' => 'void', 'result' => '{ ok: boolean }'],
@@ -34,10 +34,10 @@ function typephp_registry(): array
             'async_job_cancel' => ['payload' => '{ job_id: string }'],
         ]),
         desktop_interaction_plugin([
-            'zh' => ['title' => 'FlyEnv', 'items' => [
+            'zh' => ['title' => 'Box', 'items' => [
                 'projects' => '项目管理', 'logs' => '日志', 'display' => '移到下一显示器并居中', 'quit' => '退出',
             ]],
-            'en' => ['title' => 'FlyEnv', 'items' => [
+            'en' => ['title' => 'Box', 'items' => [
                 'projects' => 'Projects', 'logs' => 'Logs', 'display' => 'Center on next display', 'quit' => 'Quit',
             ]],
         ]),
@@ -56,7 +56,7 @@ function typephp_registry(): array
     return $routes;
 }
 
-/** FlyEnv has one native window. A worker enters through a separate trusted call. */
+/** Box has one native window. A worker enters through a separate trusted call. */
 function typephp_dispatch(string $request_json): string
 {
     return desktop_dispatch(typephp_registry(), 'main', $request_json);
@@ -138,7 +138,7 @@ function typephp_app_command(string $window, string $cmd, array $payload, array 
             'height' => $h,
             'maximized' => isset($payload['maximized']) && $payload['maximized'] === true,
         ];
-        $file = typephp_home_dir() . '/.typephp/flyenv-window';
+        $file = typephp_box_dir() . '/window';
         if (!typephp_write_json($file, $state)) {
             throw new RuntimeException('cannot save window state');
         }
@@ -146,11 +146,11 @@ function typephp_app_command(string $window, string $cmd, array $payload, array 
     }
     if ($cmd === 'theme_set') {
         $theme = isset($payload['theme']) && $payload['theme'] === 'light' ? 'light' : 'dark';
-        $dir = typephp_home_dir() . '/.typephp';
+        $dir = typephp_box_dir();
         if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+            mkdir($dir, 0700, true);
         }
-        $file = $dir . '/flyenv-theme';
+        $file = $dir . '/theme';
         if (is_dir($dir)) {
             file_put_contents($file, $theme, LOCK_EX);
         }
@@ -158,11 +158,11 @@ function typephp_app_command(string $window, string $cmd, array $payload, array 
     }
     if ($cmd === 'lang_set') {
         $lang = isset($payload['lang']) && $payload['lang'] === 'en' ? 'en' : 'zh';
-        $dir = typephp_home_dir() . '/.typephp';
+        $dir = typephp_box_dir();
         if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+            mkdir($dir, 0700, true);
         }
-        $file = $dir . '/flyenv-lang';
+        $file = $dir . '/lang';
         if (is_dir($dir)) {
             file_put_contents($file, $lang, LOCK_EX);
         }

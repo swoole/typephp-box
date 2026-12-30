@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 生成 macOS .app bundle。直接双击 Unix 可执行文件 typephp-flyenv 会被
+# 生成 macOS .app bundle。直接双击 Unix 可执行文件 typephp-box 会被
 # Finder 交给 Terminal.app 打开；打包成 .app 后才能像普通 GUI 应用启动。
 set -euo pipefail
 
@@ -9,10 +9,9 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TPC="${TPC:-$ROOT/../compiler/bin/tpc.php}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/.build/macos}"
-OUT="${1:-$ROOT/dist/TypePHP FlyEnv.app}"
-BIN="$BUILD_DIR/typephp-flyenv"
+OUT="${1:-$ROOT/dist/TypePHP Box.app}"
+BIN="$BUILD_DIR/typephp-box"
 if [ -e "$OUT" ]; then
     echo "输出目录已存在，请指定新的 .app 路径 $OUT" >&2
     exit 1
@@ -31,15 +30,12 @@ if [ -z "${PHP_BIN:-}" ]; then
     PHP_BIN="${PHP_BIN:-$(command -v php)}"
 fi
 
-if [ ! -f "$TPC" ]; then
-    echo "找不到 TypePHP 编译器: $TPC（可用 TPC=... 覆盖）" >&2
-    exit 1
-fi
+export PHP_BIN
 
 # 编译器需要带 libphpx.dylib / libphpx.a 的 phpx 安装；自动探测常见位置。
 if [ -z "${PHPX_HOME:-}" ]; then
     for candidate in "$ROOT"/../phpx "$HOME"/workspace/phpx \
-                     "$ROOT"/../compiler/vendor/swoole/phpx; do
+                     "$ROOT"/../typephp-compiler/vendor/swoole/phpx "$ROOT"/../compiler/vendor/swoole/phpx; do
         if [ -f "$candidate/lib/libphpx.dylib" ] || [ -f "$candidate/lib/libphpx.a" ]; then
             PHPX_HOME="$candidate"
             break
@@ -50,23 +46,13 @@ if [ -n "${PHPX_HOME:-}" ]; then
     export PHPX_HOME
 fi
 
-PHP_VERSION_ARGS=()
+build_args=(build --output-dir "$BUILD_DIR")
 if [ -n "${PHP_VERSION:-}" ]; then
-    PHP_VERSION_ARGS=(--php-version "$PHP_VERSION")
+    build_args+=(--php-version "$PHP_VERSION")
 fi
-
-mkdir -p "$BUILD_DIR"
-jobs=1
-if [ "${TYPEPHP_DEDICATED_CI:-0}" = 1 ]; then
-    jobs="$(sysctl -n hw.logicalcpu)"
-fi
-export PHP_COMPILER_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CARGO_BUILD_JOBS="$jobs"
-export MAKEFLAGS="-j$jobs" MFLAGS="-j$jobs"
-unset GNUMAKEFLAGS NINJAFLAGS
 
 echo "使用 PHP $PHP_BIN"
-"$PHP_BIN" -n "$TPC" "$ROOT/project.macos.yml" --job "$jobs" --no-color \
-    "${PHP_VERSION_ARGS[@]}" --build-dir "$BUILD_DIR" -o "$BIN"
+python3 -B "$ROOT/desktop.py" "${build_args[@]}"
 
 args=(--binary "$BIN" --app "$OUT" --runtime-dir "$(dirname "$PHP_BIN")/../lib")
 if [ -n "${PHPX_HOME:-}" ]; then

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline, unprivileged install/update of the portable FlyEnv ZIP."""
+"""Offline, unprivileged install/update of the portable Box ZIP."""
 import argparse
 import json
 from pathlib import Path

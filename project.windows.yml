@@ -1,4 +1,4 @@
-name: typephp-flyenv
+name: typephp-box
 version: 0.1.0
 # std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
@@ -8,20 +8,20 @@ no-console: true
 
 sources:
   - src
-  - cpp
-  - framework/plugins/clipboard
-  - framework/plugins/dialog
-  - framework/plugins/notification
-  - framework/core
-  - framework/plugins/interaction
-  - framework/webview/webview_common.cc
-  - framework/webview/windows
+  - vendor/swoole/typephp-gui/framework/host
+  - vendor/swoole/typephp-gui/framework/plugins/clipboard
+  - vendor/swoole/typephp-gui/framework/plugins/dialog
+  - vendor/swoole/typephp-gui/framework/plugins/notification
+  - vendor/swoole/typephp-gui/framework/core
+  - vendor/swoole/typephp-gui/framework/plugins/interaction
+  - vendor/swoole/typephp-gui/framework/webview/webview_common.cc
+  - vendor/swoole/typephp-gui/framework/webview/windows
 
 embedded-files:
   - ui
 
 # Fetch the WebView2 SDK headers/loader into sdk/windows before building:
-#   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-webview2-sdk.ps1
+#   powershell -NoProfile -ExecutionPolicy Bypass -File vendor\swoole\typephp-gui\scripts\fetch-webview2-sdk.ps1
 # See docs/WINDOWS_BUILD.md for manual download and runtime DLL deployment.
 cxx-flags:
   - /I"sdk/windows"
@@ -33,11 +33,11 @@ ld-flags:
   - "shell32.lib"
 
 # Build on Windows x64 with VS 2022 Build Tools and PHP 8.4 SDK:
-#   php ../../compiler/bin/tpc.php project.windows.yml --job 1 --php-version 8.4
+#   python -B desktop.py build --php-version 8.4
 # no-console: true above already selects the Windows GUI subsystem; the
 # --no-console CLI flag is equivalent and may be passed explicitly.
 #
-# Runtime DLLs must sit next to typephp-flyenv.exe (Windows searches the exe
+# Runtime DLLs must sit next to typephp-box.exe (Windows searches the exe
 # directory before PATH; an incompatible phpx.dll on PATH causes 0xC0000139
 # STATUS_ENTRYPOINT_NOT_FOUND and an immediate exit on launch):
 #   sdk/windows/WebView2Loader.dll           (from scripts/fetch-webview2-sdk.ps1, x64)

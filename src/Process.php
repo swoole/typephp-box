@@ -21,8 +21,8 @@ function typephp_inventory_output(string $command): string
         $code = $status['code'];
         $out = $status['output'];
     } else {
-        $raw = typephp_shell_exec($command . '; printf "\\n__FLYENV_EXIT=%s" "$?"');
-        $marker = "\n__FLYENV_EXIT=";
+        $raw = typephp_shell_exec($command . '; printf "\\n__BOX_EXIT=%s" "$?"');
+        $marker = "\n__BOX_EXIT=";
         $at = strrpos($raw, $marker);
         if ($at === false) throw new RuntimeException('inventory command did not report its exit code');
         $code = (int)substr($raw, $at + strlen($marker));

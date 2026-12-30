@@ -99,7 +99,7 @@ function typephp_is_windows(): bool
 function typephp_home_dir(): string
 {
     if (typephp_is_selftest()) {
-        return (string)getenv('TYPEPHP_FLYENV_TEST_HOME');
+        return (string)getenv('TYPEPHP_BOX_TEST_HOME');
     }
     $home = (string)getenv('HOME');
     if ($home === '') {
@@ -173,7 +173,7 @@ function typephp_ps_run(string $script): string
         // Start-Job emits CLIXML progress/error records into stdout, which
         // corrupts plain-text parsing; redirecting a child process keeps the
         // output clean.
-        $base = sys_get_temp_dir() . '/flyenv-ps-' . bin2hex(random_bytes(12));
+        $base = sys_get_temp_dir() . '/box-ps-' . bin2hex(random_bytes(12));
         $outFile = $base . '.out';
         $errFile = $base . '.err';
         $scriptFile = $base . '.ps1';

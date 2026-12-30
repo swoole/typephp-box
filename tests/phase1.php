@@ -45,7 +45,7 @@ foreach (['TYPEPHP_IPC_SELFTEST', 'TYPEPHP_WEBVIEW_SELFTEST'] as $mode) {
     putenv($mode);
 }
 
-$root = sys_get_temp_dir() . '/flyenv phase1-' . bin2hex(random_bytes(8));
+$root = sys_get_temp_dir() . '/box phase1-' . bin2hex(random_bytes(8));
 check(mkdir($root, 0700), 'create fixture root');
 try {
     $install = new PhpInstallation();

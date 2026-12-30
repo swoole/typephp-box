@@ -108,7 +108,7 @@
     'toast.ext_updated': ['扩展状态已更新', 'Extension state updated'],
     'tray.show': ['显示窗口', 'Show Window'],
     'tray.quit': ['退出', 'Quit'],
-    'tray.tooltip': ['TypePHP FlyEnv', 'TypePHP FlyEnv'],
+    'tray.tooltip': ['TypePHP Box', 'TypePHP Box'],
     'settings.desc': ['应用偏好设置，重启后保持生效', 'Application preferences, persisted across restarts'],
     'settings.tray': ['启用系统托盘', 'Enable system tray'],
     'settings.tray_hint': ['禁用后点击窗口关闭按钮将直接退出应用，且不再显示托盘图标', 'When disabled, closing the window exits the app and no tray icon is shown'],
@@ -325,7 +325,7 @@
   var dbRedisValue = null;
   var dbSqlitePath = '';
   var dbSqliteResult = null;
-  // Saved via the "Save Credentials" button into ~/.typephp/flyenv-db-credentials.json (0600).
+  // Saved via the "Save Credentials" button into ~/.typephp/box/db-credentials.json (0600).
   var dbSqlConn = {
     mysql: {host: '127.0.0.1', port: '3306', user: '', password: '', database: ''},
     postgres: {host: '127.0.0.1', port: '5432', user: '', password: '', database: ''}
@@ -362,8 +362,8 @@
     'fpm_status', 'logs'];
   var themeToggle = document.getElementById('theme-toggle');
   var langToggle = document.getElementById('lang-toggle');
-  var THEME_KEY = 'typephp-flyenv-theme';
-  var LANG_KEY = 'typephp-flyenv-lang';
+  var THEME_KEY = 'typephp-box-theme';
+  var LANG_KEY = 'typephp-box-lang';
 
   function applyTheme(theme) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -1773,7 +1773,7 @@
       if (!data || data.ok === false) return fail(new Error(data && data.error || t('common.error')));
       if (cmd === 'app_info') {
         overviewCache = data;
-        document.getElementById('app-version').textContent = 'TypePHP FlyEnv v' + data.version;
+        document.getElementById('app-version').textContent = 'TypePHP Box v' + data.version;
       }
       render(data);
       if (!warmed && cmd === 'php_list') {

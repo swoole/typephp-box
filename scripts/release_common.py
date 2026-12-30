@@ -9,8 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-APP_ID = 'com.typephp.flyenv'
-EXECUTABLE = 'typephp-flyenv'
+APP_ID = 'com.typephp.box'
+EXECUTABLE = 'typephp-box'
 SYSTEM = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, sys.platform)
 ARCH = {'amd64': 'x86_64', 'aarch64': 'arm64'}.get(platform.machine().lower(), platform.machine().lower())
 
@@ -64,7 +64,7 @@ def clean_env():
 def smoke(binary, info, gui=False):
     """Check identity before invoking application tests. Never test a legacy binary."""
     binary = binary.resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix='flyenv-smoke-') as home:
+    with tempfile.TemporaryDirectory(prefix='box-smoke-') as home:
         env = clean_env()
         env.update({key: home for key in ('HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP',
                                           'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME')})

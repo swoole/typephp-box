@@ -3,7 +3,7 @@
 /** Persistent user settings stored next to window/theme/lang state. */
 function typephp_settings_path(): string
 {
-    return typephp_home_dir() . '/.typephp/flyenv-settings.json';
+    return typephp_box_dir() . '/settings.json';
 }
 
 function typephp_settings_load(): array

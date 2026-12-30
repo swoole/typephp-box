@@ -1,8 +1,8 @@
-# FlyEnv 后台任务与线程
+# TypePHP Box 后台任务与线程
 
 ## 构建条件
 
-Linux、macOS、Windows 统一使用 TypePHP 的 `std::thread()`。项目使用 Embed SAPI 的 `bin` 模式。编译时选用支持该语法的 TPC，以及使用同一套 ZTS PHP 头文件和 ABI 构建的 PHPX、PHP 运行库。NTS 版本不能运行此版 FlyEnv。
+Linux、macOS、Windows 统一使用 TypePHP 的 `std::thread()`。项目使用 Embed SAPI 的 `bin` 模式。编译时选用支持该语法的 TPC，以及使用同一套 ZTS PHP 头文件和 ABI 构建的 PHPX、PHP 运行库。NTS 版本不能运行此版 TypePHP Box。
 
 当前 TypePHP 运行时在应用启动时检查线程后端。它需要启用 `--enable-swoole-thread` 的 Swoole 6.3.x，最低 6.3.2。运行 TPC 的 CLI 配置与应用实际加载的配置可能不同。发布时要用打包后的可执行文件运行下方自检。将来替换后端时，由 TypePHP 维护线程接口和运行时初始化，打包方同步更新运行库。
 
@@ -53,15 +53,15 @@ node tests/phase2.js
 下面的命令仅适用于从当前源码重新编译的应用。旧版自检可能停止真实 PHP-FPM。Windows 参见 [Windows 构建说明](WINDOWS_BUILD.md)。
 
 ```sh
-TYPEPHP_IPC_SELFTEST=1 ./typephp-flyenv
-TYPEPHP_WEBVIEW_SELFTEST=3 ./typephp-flyenv
+TYPEPHP_IPC_SELFTEST=1 .build/desktop/typephp-box/app/typephp-box
+TYPEPHP_WEBVIEW_SELFTEST=3 .build/desktop/typephp-box/app/typephp-box
 ```
 
 无头测试要求退出码为 0，输出含 `NAV_SELFTEST=ok`、`IPC_SELFTEST=ok=54 failed=0 asset=ok`、`CONTAINER_SELFTEST=ok` 和 `THREAD_SELFTEST=ok`。测试实际创建线程，在临时目录中验证并发读写、项目修改顺序、排队与运行中取消、异常回传、重复取结果和退出回收。外部服务使用固定数据，禁止执行外部命令。
 
 图形测试还要求 `WEBVIEW_SELFTEST=ok`。它连续创建三个窗口，在慢任务运行时读取设置，取消慢任务，再验证 PHP 列表的完成事件与数据。该测试需要交互式桌面。
 
-## 2026-12-30 Linux 验证记录
+## 2026-12-30 拆分前 Linux 验证记录
 
 使用 TypePHP `264a4bc1` 和 PHPX `fc40463` 的源码快照，在 Ubuntu 22.04.5、PHP 8.5.14 ZTS、Swoole 6.3.2 上从新目录构建。生成的 `Commands.cc` 和 `Selftest.cc` 都使用了 `NativeContainerSlot`。连续 30 轮无头自检通过，每轮包含 54 项 IPC、容器和线程自检。
 

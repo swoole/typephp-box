@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage a native FlyEnv build, test the relocated runtime, then publish locally."""
+"""Stage a native Box build, test the relocated runtime, then publish locally."""
 import argparse
 import json
 import os
@@ -12,6 +12,7 @@ import sys
 import tempfile
 import zipfile
 
+from gui_sdk import gui_sdk
 from release_common import ARCH, SYSTEM, EXECUTABLE, clean_env, digest, entry, require, smoke, validate
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -220,6 +221,11 @@ def publish(args, info):
         stage = Path(tmp) / 'payload'
         exe = stage / entry(info)
         copy(binary, exe)
+        notices = (exe.parents[1] / 'Resources' if SYSTEM == 'macos' else stage) / 'licenses'
+        notices.mkdir(parents=True)
+        shutil.copyfile(ROOT / 'LICENSE', notices / 'typephp-box.txt')
+        shutil.copyfile(gui_sdk(ROOT) / 'LICENSE', notices / 'typephp-gui.txt')
+        shutil.copyfile(ROOT / 'ui/vendor/LICENSE.jquery.txt', notices / 'jquery.txt')
         if SYSTEM == 'linux':
             linux_runtime(exe)
         elif SYSTEM == 'windows':

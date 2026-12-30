@@ -15,12 +15,12 @@ function desktop_page(string $label): string
     $css = desktop_ui_read(__DIR__ . '/../ui', 'style.css');
     $js = desktop_ui_read(__DIR__ . '/../ui', 'app.js');
     $html = str_replace('<!--NAV-->', $nav->renderButtons(), $html);
-    $themeFile = typephp_home_dir() . '/.typephp/flyenv-theme';
+    $themeFile = typephp_box_dir() . '/theme';
     $theme = is_file($themeFile) ? trim((string)file_get_contents($themeFile)) : 'dark';
     if ($theme !== 'light') {
         $theme = 'dark';
     }
-    $langFile = typephp_home_dir() . '/.typephp/flyenv-lang';
+    $langFile = typephp_box_dir() . '/lang';
     $lang = is_file($langFile) ? trim((string)file_get_contents($langFile)) : 'zh';
     if ($lang !== 'en') {
         $lang = 'zh';
@@ -30,7 +30,7 @@ function desktop_page(string $label): string
         '<html lang="' . $lang . '" data-theme="' . $theme . '" data-lang="' . $lang . '">',
         $html
     );
-    $installFile = typephp_home_dir() . '/.typephp/flyenv-install';
+    $installFile = typephp_box_dir() . '/install';
     $initialInstall = is_file($installFile) ? trim((string)file_get_contents($installFile)) : '';
     if (strpos($initialInstall, '"') !== false || strpos($initialInstall, "\n") !== false
         || strpos($initialInstall, '<') !== false) {
@@ -89,10 +89,21 @@ function main(): void
         }
         return;
     }
+    if (!typephp_box_prepare_data()) {
+        throw new RuntimeException('Cannot prepare the TypePHP Box data directory');
+    }
+    $single = getenv('TYPEPHP_IPC_CMD');
+    if ($single !== false) {
+        $reply = typephp_dispatch((string)$single);
+        typephp_async_cleanup_all();
+        echo 'IPC_SINGLE=' . $reply . "\n";
+        return;
+    }
     $html = desktop_page('main');
-    $windowFile = typephp_home_dir() . '/.typephp/flyenv-window';
+    $windowFile = typephp_box_dir() . '/window';
     $width = 1180;
     $height = 760;
+    webview_set_initial_geometry(-32000, -32000, $width, $height, 0);
     if (is_file($windowFile)) {
         $saved = json_decode((string)file_get_contents($windowFile), true);
         if (is_array($saved)) {
@@ -108,6 +119,7 @@ function main(): void
             }
         }
     }
-    webview_set_csp(typephp_default_csp());
-    webview_open(typephp_release_name(), $html, $width, $height, 'typephp_dispatch');
+    if (typephp_box_run(typephp_release_name(), $html, false) === 1) {
+        exit(1);
+    }
 }

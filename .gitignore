@@ -2,7 +2,6 @@
 /typephp_flyenv
 /typephp-flyenv.exe
 /typephp_flyenv.exe
-/build-local.bat
 /typephp-flyenv.prev.exe
 /typephp-flyenv.exe.WebView2/
 /typephp_flyenv.exe.WebView2/
@@ -19,3 +18,18 @@
 /dist/
 /.desktop-dev-*.yml
 /__pycache__/
+/typephp-box
+/typephp_box
+/typephp-box.exe
+/typephp_box.exe
+/build-local.bat
+/typephp-box.prev.exe
+/typephp-box.exe.WebView2/
+/typephp_box.exe.WebView2/
+/typephp-box.exp
+/typephp-box.lib
+/typephp_box.exp
+/typephp_box.lib
+/vendor/
+/composer.local.json
+/composer.local.lock

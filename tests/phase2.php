@@ -2,6 +2,7 @@
 // Ordinary PHP checks for pieces that do not use TypePHP syntax. No command runs.
 require __DIR__ . '/../src/AsyncJobs.php';
 require __DIR__ . '/../src/Cache.php';
+require __DIR__ . '/../src/BoxData.php';
 require __DIR__ . '/../src/Databases.php';
 require __DIR__ . '/../src/Settings.php';
 require __DIR__ . '/../src/Projects.php';
@@ -49,7 +50,7 @@ foreach (['async_job_start', 'service_stop', 'docker_prune_unused', 'window_clos
 check(typephp_job_command('service_inventory') === 'systemd', 'inventory alias');
 check(typephp_async_job_status(['job_id' => '../bad'])['state'] === 'failed', 'invalid job id');
 
-$root = sys_get_temp_dir() . '/flyenv-' . bin2hex(random_bytes(8));
+$root = sys_get_temp_dir() . '/box-' . bin2hex(random_bytes(8));
 check(mkdir($root, 0700), 'test directory');
 $windows = true;
 check(typephp_probe_version('mysql.exe', '%s --version') === 'mysql 8.0', 'version probe');
@@ -65,12 +66,13 @@ try {
     check(typephp_cmd_settings_set(['tray_enabled' => false])['ok'] === false, 'write failed silently');
     check(!typephp_projects_save([]), 'registry write failed silently');
     unlink($dir);
+    $dir = typephp_box_dir();
     typephp_cmd_settings_set(['tray_enabled' => false]);
     check(!typephp_settings_tray_enabled(), 'settings round trip');
     check(typephp_projects_save([['path' => 'test']]), 'registry write');
     check(!typephp_projects_save([["path" => "\xff"]]), 'invalid JSON accepted');
     check(typephp_projects_load()[0]['path'] === 'test', 'failed write damaged previous data');
-    check(glob($dir . '/flyenv-*') === [typephp_projects_path(), typephp_settings_path()], 'leaked temporary file');
+    check(glob($dir . '/*') === [typephp_projects_path(), typephp_settings_path()], 'leaked temporary file');
 
     $target = ['engine' => 'mysql', 'bin' => 'fake', 'host' => 'localhost', 'port' => 1234,
                'user' => '', 'database' => '', 'password' => ''];
@@ -93,6 +95,7 @@ try {
         foreach (glob($dir . '/*') as $file) unlink($file);
         rmdir($dir);
     }
+    if (is_dir($root . '/.typephp')) rmdir($root . '/.typephp');
     rmdir($root);
 }
 echo "Phase 2 backend checks passed\n";

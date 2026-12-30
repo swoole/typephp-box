@@ -1,0 +1,11 @@
+{
+    "name": "swoole/typephp-box",
+    "description": "TypePHP Box, a desktop toolbox for developers built with TypePHP GUI",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.4",
+        "swoole/typephp-gui": "^0.1 || dev-main"
+    },
+    "prefer-stable": true
+}

@@ -258,8 +258,8 @@ function typephp_selftest_webview(): bool
         $template
     );
     for ($i = 0; $i < $rounds; $i++) {
-        webview_set_csp(typephp_default_csp());
-        if (webview_open('FlyEnv selftest', $html, 640, 400, 'typephp_dispatch') !== 1) {
+        webview_set_initial_geometry(-32000, -32000, 640, 400, 0);
+        if (typephp_box_run('Box selftest', $html, true) !== 0) {
             return false;
         }
     }
@@ -419,13 +419,13 @@ function typephp_run_selftests(): bool
     if (!typephp_is_selftest()) {
         return false;
     }
-    $home = sys_get_temp_dir() . '/flyenv-test-' . uniqid();
+    $home = sys_get_temp_dir() . '/box-test-' . uniqid();
     if (!mkdir($home, 0700)) {
         return false;
     }
     $ok = false;
     try {
-        if (putenv('TYPEPHP_FLYENV_TEST_HOME=' . $home) && typephp_home_dir() === $home && mkdir($home . '/etc', 0700)
+        if (putenv('TYPEPHP_BOX_TEST_HOME=' . $home) && typephp_home_dir() === $home && mkdir($home . '/etc', 0700)
             && file_put_contents($home . '/php.ini', "memory_limit = 128M\n;max_execution_time = 30\n") !== false
             && file_put_contents($home . '/etc/php-fpm.conf', "pm.max_children = 3\n") !== false) {
             $navigationOk = typephp_selftest_navigation();
@@ -451,7 +451,7 @@ function typephp_run_selftests(): bool
         $ok = false;
     }
     typephp_async_cleanup_all();
-    foreach (['/.typephp/flyenv-cache', '/.typephp', '/etc', '/conf.d', '/ext', ''] as $suffix) {
+    foreach (['/.typephp/box/cache', '/.typephp/box', '/.typephp', '/etc', '/conf.d', '/ext', ''] as $suffix) {
         $dir = $home . $suffix;
         if (!is_dir($dir)) {
             continue;
