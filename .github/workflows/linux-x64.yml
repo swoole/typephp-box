@@ -32,7 +32,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: swoole/swoole-src
-          ref: 864072a0e8fa8d703a1bbd23a1f05402bf433229
+          ref: 8c4f6ce25a7c853f6f2e6a4b97b5baff56f127bd
           path: .build/swoole
           persist-credentials: false
       - uses: shivammathur/setup-php@v2
@@ -46,7 +46,7 @@ jobs:
       - name: Install build and test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config autoconf bison re2c libgmp-dev libmpfr-dev libgtk-3-dev libx11-dev libwebkit2gtk-4.1-dev patchelf dpkg-dev fakeroot desktop-file-utils xvfb xauth dbus-x11
+          sudo apt-get install -y build-essential cmake pkg-config autoconf bison re2c libgmp-dev libmpfr-dev libgtk-3-dev libx11-dev libwebkit2gtk-4.1-dev patchelf dpkg-dev fakeroot desktop-file-utils gdb xvfb xauth dbus-x11
           composer install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
           composer --working-dir=.build/compiler install --no-interaction --no-plugins --no-scripts --no-dev --prefer-dist
       - uses: actions/cache/restore@v4

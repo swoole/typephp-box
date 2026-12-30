@@ -18,16 +18,16 @@ export HOME="$RUNNER_TEMP/box-builder"
 src="$HOME/.typephp/src"
 php_src="$src/php-8.5.14"
 if [[ ! -f "$php_src/configure" ]]; then
-mkdir -p "$src"
-archive="$src/php-8.5.14.tar.gz"
-curl -fsSL --retry 3 https://www.php.net/distributions/php-8.5.14.tar.gz -o "$archive"
-echo "d8dc44125cc86137dbd5d8fa15852ecf319705c07d67ee8068656ee385742ca1  $archive" | sha256sum --check
-tar -xzf "$archive" -C "$src"
-mkdir "$php_src/ext/swoole"
-git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
-(cd "$php_src" && ./buildconf --force)
+    mkdir -p "$src"
+    archive="$src/php-8.5.14.tar.gz"
+    curl -fsSL --retry 3 https://www.php.net/distributions/php-8.5.14.tar.gz -o "$archive"
+    echo "d8dc44125cc86137dbd5d8fa15852ecf319705c07d67ee8068656ee385742ca1  $archive" | sha256sum --check
+    tar -xzf "$archive" -C "$src"
+    mkdir "$php_src/ext/swoole"
+    git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
+    (cd "$php_src" && ./buildconf --force)
 fi
-export CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
+export CFLAGS='-O1 -g1' CXXFLAGS='-O1 -g1'
 # The Ubuntu CLI loads tokenizer as a shared module. tpg invokes PHP
 # with -n. Use the configured build CLI only for the PHP compiler script.
 if ! php -n -r 'exit(defined("T_STRING") ? 0 : 1);'; then
@@ -47,6 +47,8 @@ if ! python3 -B desktop.py build; then
         grep -E 'SW_THREAD|SW_SOCKETS|ZTS' "$runtime/build/main/php_config.h" || true
         "$runtime/install/bin/php" -n -r 'echo json_encode(get_loaded_extensions());' || echo "Probe exit $?"
         echo
+        "$runtime/install/bin/php" -n -d swoole.enable_library=0 -m || echo "Module list exit $?"
+        gdb -nx -batch -ex run -ex 'bt 20' --args "$runtime/install/bin/php" -n -r 'echo json_encode(get_loaded_extensions());' || true
     done
     exit 1
 fi
@@ -55,6 +57,9 @@ binary=$PWD/.build/desktop/typephp-box/app/typephp-box
 readelf -d "$binary" | grep NEEDED
 python3 -B tests/box-data.py "$binary"
 python3 -B tests/php-workflow.py "$binary"
+# Extract the independent test daemon only. No installation or system services.
+(cd "$RUNNER_TEMP" && apt-get download php8.1-fpm && dpkg-deb -x php8.1-fpm_*.deb box-fpm)
+python3 -B tests/fpm-linux.py "$binary" "$RUNNER_TEMP/box-fpm/usr/sbin/php-fpm8.1"
 python3 -B scripts/package.py --binary "$binary" --deb --php-source "$php_src" --phpx-source "$PHPX_HOME"
 
 # An absolute path to the build tree must not make a missing resource pass.
