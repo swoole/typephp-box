@@ -1,5 +1,22 @@
 <?php
 
+/** The embedded runtime can hold extra copies of stdin/out/err. A daemon
+ * inheriting any of them would keep launchers waiting for EOF after Box exits.
+ * Bash accepts numbered redirections above 9 on both Linux and macOS. */
+function typephp_fpm_daemon_command(string $binary, string $config, string $log): string
+{
+    $cmd = escapeshellarg($binary) . ' -y ' . escapeshellarg($config)
+        . ' -D < ' . (typephp_is_windows() ? 'NUL' : '/dev/null') . ' > ' . escapeshellarg($log) . ' 2>&1';
+    if (typephp_is_windows()) return $cmd;
+    $fds = glob(typephp_is_macos() ? '/dev/fd/*' : '/proc/self/fd/*');
+    if (!is_array($fds)) throw new RuntimeException('Cannot enumerate descriptors for FPM');
+    foreach ($fds as $file) {
+        $fd = (int)basename((string)$file);
+        if ($fd > 2) $cmd .= ' ' . $fd . '>&-';
+    }
+    return '/bin/bash -c ' . escapeshellarg('exec ' . $cmd);
+}
+
 /** Start or stop the php-fpm master belonging to one PHP installation. */
 function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $expectedPid = 0): array
 {
@@ -34,8 +51,7 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $
         $log = (string)@tempnam(sys_get_temp_dir(), 'box-fpm-');
         if ($log === '') return ['ok' => false, 'error' => 'Cannot create FPM startup log'];
         try {
-            $cmd = escapeshellarg($status->fpmBinary) . ' -y ' . escapeshellarg($status->confPath)
-                . ' -D < ' . (typephp_is_windows() ? 'NUL' : '/dev/null') . ' > ' . escapeshellarg($log) . ' 2>&1';
+            $cmd = typephp_fpm_daemon_command($status->fpmBinary, $status->confPath, $log);
             typephp_inventory_output(typephp_timeout_cmd('8s', $cmd));
             $output = trim((string)@file_get_contents($log));
         } catch (Throwable $error) {

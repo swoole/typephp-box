@@ -37,3 +37,7 @@ php_module_startup        main/main.c:2401
 Swoole 的模块启动函数查找 php 流包装器后直接读取 ori_php_stdio_wrapper->wops。PHP 8.5.14 在 ext/standard/basic_functions.c:344 的 standard 模块启动阶段注册该包装器。Swoole 的 swoole_deps 没有声明对 standard 的依赖，静态构建时无法保证该初始化顺序。6.3.2 同样在 swoole_runtime.cc:533 读取此指针。
 
 建议 Swoole 显式声明 standard 依赖，检查包装器查找结果并在缺失时给出启动诊断。回归应覆盖静态 ZTS CLI、Embed 和共享扩展。Box 暂时只在构建用的私有源码副本应用[单行依赖声明](../../scripts/patches/swoole-static-standard.patch)，不更改 Swoole 仓库。待上游修复后移除并重建缓存。
+
+## Linux 复测
+
+[Box 4fa4493 构建](https://github.com/swoole/typephp-box/actions/runs/52691637970) 应用上述一行依赖后，私有 PHP 扩展枚举、php 流包装器探针、Box 的 Embed 启动、用户数据迁移、配置和项目测试均通过。此运行在独立的 FPM 测试中超时，不能作为整包验收通过的依据。
