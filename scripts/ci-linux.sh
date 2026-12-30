@@ -25,6 +25,8 @@ if [[ ! -f "$php_src/configure" ]]; then
     tar -xzf "$archive" -C "$src"
     mkdir "$php_src/ext/swoole"
     git -C .build/swoole archive HEAD | tar -xf - -C "$php_src/ext/swoole"
+    # Swoole MINIT needs the php:// wrapper registered by standard.
+    patch -d "$php_src/ext/swoole" -p1 < scripts/patches/swoole-static-standard.patch
     (cd "$php_src" && ./buildconf --force)
 fi
 export CFLAGS='-O1 -g1' CXXFLAGS='-O1 -g1'
@@ -52,6 +54,8 @@ if ! python3 -B desktop.py build; then
     done
     exit 1
 fi
+runtime_php=("$HOME"/.typephp/php-builder/php-*/install/bin/php)
+"${runtime_php[0]}" -n -r 'exit(PHP_ZTS && extension_loaded("swoole") && extension_loaded("sockets") && in_array("php",stream_get_wrappers(),true) ? 0 : 1);'
 git diff --exit-code -- types/desktop.d.ts
 binary=$PWD/.build/desktop/typephp-box/app/typephp-box
 readelf -d "$binary" | grep NEEDED

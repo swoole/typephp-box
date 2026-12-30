@@ -53,7 +53,7 @@ jobs:
         id: runtime
         with:
           path: ${{ runner.temp }}/box-builder/.typephp
-          key: box-jammy-zts-${{ hashFiles('.github/workflows/linux-x64.yml', 'scripts/ci-linux.sh', 'project.linux.yml') }}
+          key: box-jammy-zts-${{ hashFiles('.github/workflows/linux-x64.yml', 'scripts/ci-linux.sh', 'scripts/patches/*.patch', 'project.linux.yml') }}
       - name: Build and verify private runtime
         run: bash scripts/ci-linux.sh
       - uses: actions/cache/save@v4
