@@ -68,6 +68,9 @@ fi
 runtimes=("$HOME"/.typephp/php-builder/php-*)
 [[ ${#runtimes[@]} -eq 1 ]]
 verify_runtime "${runtimes[0]}"
+"$PHP_BIN" -n "$TPC" tests/embed-fds/project.yml --job "$jobs" --no-color --no-progress \
+    --build-dir "$PWD/.build/fd-probe" -o "$PWD/.build/embed-fds"
+python3 -B tests/embed-fds/check.py "${runtimes[0]}/install/bin/php" .build/embed-fds
 git diff --exit-code -- types/desktop.d.ts
 binary=$PWD/.build/desktop/typephp-box/app/typephp-box
 python3 -B tests/box-data.py "$binary"

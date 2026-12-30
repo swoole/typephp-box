@@ -1,0 +1,11 @@
+name: embed-fds
+mode: bin
+sapi: embed
+php-version: '8.5'
+php-builder:
+  zts: on
+  debug: off
+  extensions: [sockets]
+cxx-std: c++17
+sources:
+  - main.php

@@ -12,12 +12,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/swoole/typephp-gui.git",
-                "reference": "2cfdde91ce0fcc030f1764390c50ca633e6d256b"
+                "reference": "fb460e0e5fe9b2e8ebfe6a3e060f7fa0490f5dfd"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/swoole/typephp-gui/zipball/2cfdde91ce0fcc030f1764390c50ca633e6d256b",
-                "reference": "2cfdde91ce0fcc030f1764390c50ca633e6d256b",
+                "url": "https://api.github.com/repos/swoole/typephp-gui/zipball/fb460e0e5fe9b2e8ebfe6a3e060f7fa0490f5dfd",
+                "reference": "fb460e0e5fe9b2e8ebfe6a3e060f7fa0490f5dfd",
                 "shasum": ""
             },
             "require": {
@@ -40,7 +40,7 @@
                 "issues": "https://github.com/swoole/typephp-gui/issues",
                 "source": "https://github.com/swoole/typephp-gui/tree/main"
             },
-            "time": "2026-12-30T04:42:22+00:00"
+            "time": "2026-12-30T11:21:07+00:00"
         }
     ],
     "packages-dev": [],
