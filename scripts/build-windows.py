@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from gui_sdk import stage_plugin_sources
 from package import ROOT, metadata, windows_runtime, windows_sdk
 from release_common import SYSTEM, require, smoke
 
@@ -26,6 +27,7 @@ def build(directory):
                    env=env, cwd=sdk, check=True)
     out = ROOT / '.build/desktop/typephp-box/app'
     out.mkdir(parents=True, exist_ok=True)
+    stage_plugin_sources(ROOT)
     binary = out / 'typephp-box.exe'
     subprocess.run([sdk / 'tpc.exe', 'project.windows.yml', '--job', jobs, '--build-dir', out / 'build',
                     '--no-color', '--no-progress', '-o', binary], env=env, cwd=ROOT, check=True)

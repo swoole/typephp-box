@@ -10,6 +10,7 @@
 
 - [php-builder 线程选项缺失](bugs/php-builder-threads.md)
 - [私有 PHP 启动崩溃](bugs/private-php-startup.md)
+- [大小写不敏感文件系统的 arginfo 文件冲突](bugs/arginfo-case.md)
 
 ## 汇总
 

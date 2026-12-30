@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.gui_sdk import gui_sdk
+from scripts.gui_sdk import gui_sdk, stage_plugin_sources
 
 
 def test(root):
@@ -42,6 +42,12 @@ def test(root):
     assert installed.is_dir() and not installed.is_symlink()
     assert (installed / 'LICENSE').read_bytes() == (sdk / 'LICENSE').read_bytes()
     run(sys.executable, '-B', 'desktop.py', '--help')
+    stage_plugin_sources(app)
+    for folder in (app / '.build/box-gui/framework/plugins').iterdir():
+        files = list(folder.glob('*.php'))
+        assert len(files) == 2 and len({f.name.lower().replace('.stub.php', '.php') for f in files}) == 2
+        source = installed / 'framework/plugins' / folder.name / (folder.name.title() + '.php')
+        assert source.read_bytes() == (folder / (folder.name.title() + 'Plugin.php')).read_bytes()
     tpg = ['php', 'vendor/bin/tpg']
     template = root / 'hello'
     run(*tpg, 'init', template)
