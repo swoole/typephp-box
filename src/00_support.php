@@ -89,13 +89,16 @@ function typephp_fields_tail(array $fields, int $start): string
 
 function typephp_is_root(): bool
 {
+    if (typephp_is_selftest()) {
+        return false;
+    }
     if (typephp_is_windows()) {
         $role = typephp_ps_first_line('([Security.Principal.WindowsPrincipal] '
             . '[Security.Principal.WindowsIdentity]::GetCurrent())'
             . '.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)');
         return $role === 'True';
     }
-    return trim((string)shell_exec('id -u 2>/dev/null')) === '0';
+    return trim(typephp_shell_exec('id -u 2>/dev/null')) === '0';
 }
 
 /** Non-interactive sudo check: never let a password prompt block the GUI loop. */
@@ -110,7 +113,7 @@ function typephp_has_sudo(): bool
         typephp_cache_set('sudo_available', ['ok' => $ok]);
         return $ok;
     }
-    $ok = typephp_is_root() || trim((string)shell_exec(typephp_timeout_cmd('3s', 'sudo -n true 2>&1'))) === '';
+    $ok = typephp_is_root() || trim(typephp_shell_exec(typephp_timeout_cmd('3s', 'sudo -n true 2>&1'))) === '';
     typephp_cache_set('sudo_available', ['ok' => $ok]);
     return $ok;
 }

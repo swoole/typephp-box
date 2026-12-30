@@ -56,7 +56,7 @@
     'common.refresh': ['刷新', 'Refresh'],
     'common.details': ['详情', 'Details'],
     'common.save': ['Save', 'Save'],
-    'common.cancel': ['Cancel', 'Cancel'],
+    'common.cancel': ['取消', 'Cancel'],
     'common.edit': ['Edit', 'Edit'],
     'common.start': ['Start', 'Start'],
     'common.stop': ['Stop', 'Stop'],
@@ -138,6 +138,9 @@
     'loading.bg_packages': ['正在后台读取包管理数据…', 'Reading package data in the background…'],
     'loading.bg_services': ['正在后台读取服务列表…', 'Reading service list in the background…'],
     'loading.bg_docker': ['正在后台读取 Docker 容器与镜像…', 'Reading Docker containers and images in the background…'],
+    'loading.queued': ['等待工作线程', 'Queued'],
+    'loading.canceling': ['正在取消…', 'Canceling…'],
+    'loading.canceled': ['已取消', 'Canceled'],
     'loading.hint': ['数据较多，后台读取完成后会自动刷新列表', 'Large dataset; the list refreshes automatically when the background read completes'],
     'loading.failed': ['加载失败', 'Loading failed'],
     'loading.retry': ['重新加载', 'Reload'],
@@ -171,6 +174,8 @@
     'ext.raw': ['(no output)', '(no output)'],
     'ini.summary': [' · {n} 项配置 · php.ini: ', ' · {n} directives · php.ini: '],
     'ini.filter': ['筛选配置项…', 'Filter directives…'],
+    'fpm.ambiguous': ['多个主进程使用同一配置，请先核实进程', 'Multiple masters use this configuration. Check the processes first.'],
+    'fpm.changed': ['已选择其他 PHP 版本，请刷新后重试', 'The PHP selection changed. Refresh before retrying.'],
     'fpm.view_logs': ['查看 FPM 日志', 'View FPM logs'],
     'fpm.no_binary': ['no php-fpm binary', 'no php-fpm binary'],
     'fpm.cfg': ['PHP-FPM 配置（{n} 项 · 修改后需 reload php-fpm 生效）', 'PHP-FPM configuration ({n} directives · reload php-fpm to apply)'],
@@ -518,18 +523,23 @@
     return window.typephp.invoke(cmd, payload || {}, opts);
   }
 
-  // Native dialogs run asynchronously; the dialog_result event completes the Promise.
+  // All native dialogs share one result event. Only one may own it at a time.
+  var dialogTail = Promise.resolve();
   function waitDialog(cmd, opts) {
-    return new Promise(function (resolve, reject) {
-      var off = window.typephp.on('dialog_result', function (result) {
-        off();
-        resolve(result);
-      });
-      invoke(cmd, opts || {}).catch(function (err) {
-        off();
-        reject(err);
+    var task = dialogTail.then(function () {
+      return new Promise(function (resolve, reject) {
+        var off = window.typephp.on('dialog_result', function (result) {
+          off();
+          resolve(result);
+        });
+        invoke(cmd, opts || {}).catch(function (err) {
+          off();
+          reject(err);
+        });
       });
     });
+    dialogTail = task.catch(function () {});
+    return task;
   }
 
   if (window.typephp && window.typephp.on) {
@@ -558,11 +568,9 @@
     window.typephp.on('window_event', function (ev) {
       if (ev && ev.type === 'close_requested') saveWindowState();
     });
-    var lastWindowSave = 0;
+    var windowSaveTimer;
     var saveWindowState = function () {
-      var now = Date.now();
-      if (now - lastWindowSave < 1500) return;
-      lastWindowSave = now;
+      clearTimeout(windowSaveTimer);
       var w = window.outerWidth || window.innerWidth;
       var h = window.outerHeight || window.innerHeight;
       if (w < 640 || h < 400) return;
@@ -575,23 +583,29 @@
           && w >= screen.availWidth - 2 && h >= screen.availHeight - 2
       }).catch(function () {});
     };
-    window.addEventListener('resize', saveWindowState);
+    window.addEventListener('resize', function () {
+      clearTimeout(windowSaveTimer);
+      windowSaveTimer = setTimeout(saveWindowState, 250);
+    });
+    window.addEventListener('blur', saveWindowState);
     window.addEventListener('beforeunload', saveWindowState);
     window.typephp.on('tray_event', function (ev) {
       if (!ev || !ev.event) return;
       if (ev.event === 'click' || ev.event === 'double_click') {
         invoke('window_focus', {}).catch(function () {});
       } else if (ev.event === 'menu') {
-        if (ev.id === 'quit') invoke('window_close', {force: true}).catch(function () {});
+        if (ev.id === 'quit') {
+          saveWindowState();
+          invoke('window_close', {force: true}).catch(function () {});
+        }
         else if (ev.id === 'show') invoke('window_focus', {}).catch(function () {});
       }
     });
   }
 
-  // Slow inventory reads run in a detached background shell job. A native
-  // watcher pushes async_job_done when the worker writes its done marker;
-  // a 5-second poll remains as a fallback if that event is missed.
-  var asyncPolls = {};
+  var jobs = Object.create(null);
+  var pageVersion = 0;
+  var warmed = false;
 
   function renderLoadingState(title, message, options) {
     var opt = options || {};
@@ -608,6 +622,10 @@
         body += '<div class="async-skeleton"><span style="width:88%"></span>' +
           '<span style="width:64%"></span><span style="width:76%"></span></div>';
       }
+      if (opt.cancelable) {
+        body += '<div class="async-hint" data-job-progress role="status"></div>' +
+          '<button class="mini-btn async-retry" data-job-cancel>' + t('common.cancel') + '</button>';
+      }
       if (opt.hint) {
         body += '<div class="async-hint">' + esc(opt.hint) + '</div>';
       }
@@ -623,91 +641,96 @@
     return t('loading.title');
   }
 
-  function stopAsyncPoll(key) {
-    var poll = asyncPolls[key];
-    if (poll && poll.timer) clearInterval(poll.timer);
-    delete asyncPolls[key];
+  // Keep pumping the queue after a page change, including an accepted project write.
+  function retireJob(job) {
+    if (!job.id) return;
+    function drain(cmd) {
+      invoke(cmd, {job_id: job.id}, {timeout: 5000}).then(function (st) {
+        if (st.state === 'running') setTimeout(function () { drain('async_job_status'); }, 500);
+      }).catch(function () {});
+    }
+    drain(job.write ? 'async_job_status' : 'async_job_cancel');
   }
 
-  function startAsyncInventory(key, kind, message, onResult, force, retryCmd) {
-    stopAsyncPoll(key);
-    var poll = {jobId: '', timer: null, errors: 0, pending: false, onDone: null};
-    asyncPolls[key] = poll;
-    var alive = function () {
-      return current === key && asyncPolls[key] === poll;
-    };
-    var finish = function () {
-      if (poll.timer) clearInterval(poll.timer);
-      poll.timer = null;
-      if (asyncPolls[key] === poll) delete asyncPolls[key];
-    };
-    var showError = function (text) {
-      refreshSpin(false);
-      panel.innerHTML = renderLoadingState(t('loading.bg_failed'), text, {
-        error: true, retryCmd: retryCmd || (kind === 'package_inventory' ? 'apt'
-          : kind === 'service_inventory' ? 'systemd'
-          : kind === 'docker_inventory' ? 'docker' : key)
-      });
-    };
-    var handleStatus = function (st) {
-      if (!alive()) { finish(); return; }
-      if (st.state === 'done') {
-        finish();
-        onResult(st.result);
-      } else if (st.state === 'failed') {
-        finish();
-        showError(t('loading.bg_failed_msg', {msg: st.error || 'unknown error'}));
-      }
-    };
-    var tick = function () {
-      if (!alive()) { finish(); return; }
-      if (poll.pending) return;
-      poll.pending = true;
-      invoke('async_job_status', {job_id: poll.jobId}).then(function (st) {
-        poll.pending = false;
-        handleStatus(st);
-      }, function (err) {
-        poll.pending = false;
-        poll.errors++;
-        if (poll.errors >= 3) {
-          finish();
-          showError(t('loading.bg_poll_msg', {msg: err.message}));
-        }
-      });
-    };
-    panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), message, {
-      hint: t('loading.hint')
-    });
-    var req = {kind: kind};
-    if (force) req.refresh = true;
-    invoke('async_job_start', req).then(function (started) {
+  // One consumer per slot. Suppress stale success, failure and progress alike.
+  function abandonJob(slot) {
+    var job = jobs[slot];
+    if (!job) return;
+    delete jobs[slot];
+    clearTimeout(job.timer);
+    retireJob(job);
+  }
+
+  function runJob(slot, kind, args, done, failed) {
+    abandonJob(slot);
+    var job = {id: '', timer: null, pending: false, errors: 0, cancel: false,
+      write: /^project_(add|remove|refresh)$/.test(kind)};
+    jobs[slot] = job;
+    function alive() { return jobs[slot] === job; }
+    function finish(error, value) {
       if (!alive()) return;
-      if (started.state === 'done') {
-        finish();
-        onResult(started.result);
+      clearTimeout(job.timer);
+      delete jobs[slot];
+      if (error) failed(error);
+      else done(value);
+    }
+    function schedule(delay) {
+      clearTimeout(job.timer);
+      job.timer = setTimeout(poll, delay);
+    }
+    function receive(st) {
+      if (!alive()) return;
+      if (st.state === 'failed') return finish(new Error(st.error || 'Job failed'));
+      if (!job.id || st.job_id !== job.id || st.kind !== kind) return finish(new Error('Invalid job status'));
+      if (st.state === 'done') return finish(null, st.result);
+      if (st.state === 'canceled') return finish(new Error(t('loading.canceled')));
+      if (st.state !== 'running') {
+        return finish(new Error(st.error || 'Invalid job status'));
+      }
+      if (slot === 'page') {
+        var line = panel.querySelector('[data-job-progress]');
+        if (line) line.textContent = job.cancel ? t('loading.canceling') :
+          st.phase === 'queued' ? t('loading.queued') : (st.progress || 0) + '%';
+      }
+      schedule(job.cancel || st.phase === 'queued' ? 100 : 750);
+    }
+    function poll() {
+      if (!alive() || !job.id || job.pending) return;
+      job.pending = true;
+      var cmd = job.cancel && !job.sent ? 'async_job_cancel' : 'async_job_status';
+      invoke(cmd, {job_id: job.id}, {timeout: 5000}).then(function (st) {
+        job.pending = false;
+        job.errors = 0;
+        if (cmd === 'async_job_cancel') job.sent = true;
+        receive(st);
+      }, function (err) {
+        if (!alive()) return;
+        job.pending = false;
+        if (++job.errors >= 3) {
+          retireJob(job);
+          finish(err);
+        }
+        else schedule(300);
+      });
+    }
+    job.wake = function () { schedule(15); };
+    invoke('async_job_start', {kind: kind, args: args}, {timeout: 10000}).then(function (st) {
+      job.id = st.job_id;
+      if (!alive()) {
+        retireJob(job);
         return;
       }
-      if (started.state === 'failed') {
-        finish();
-        showError(t('loading.bg_failed_msg', {msg: started.error || 'unknown error'}));
-        return;
-      }
-      poll.jobId = started.job_id;
-      poll.onDone = tick;
-      poll.timer = setInterval(tick, 5000);
-    }, function (err) {
-      if (alive()) showError(t('loading.bg_start_msg', {msg: err.message}));
-    });
+      if (st.state !== 'running' || !job.id) return receive(st);
+      // A very short job can emit its event before the start reply arrives.
+      poll();
+    }, finish);
   }
 
   if (window.typephp && window.typephp.on) {
     window.typephp.on('async_job_done', function (ev) {
       if (!ev || !ev.job_id) return;
-      Object.keys(asyncPolls).forEach(function (key) {
-        var poll = asyncPolls[key];
-        if (poll && poll.jobId === ev.job_id && typeof poll.onDone === 'function') {
-          poll.onDone();
-        }
+      Object.keys(jobs).forEach(function (slot) {
+        if (jobs[slot].id === ev.job_id) jobs[slot].wake();
       });
     });
   }
@@ -1033,9 +1056,15 @@
 
   function renderFpm(data) {
     if (data.error) return '<div class="summary">' + esc(data.error) + '</div>';
-    var controls = data.fpm_binary
-      ? (data.running ? btn('stop', t('common.stop'), ' data-fpm-stop="1"') : btn('play', t('common.start'), ' data-fpm-start="1"'))
-      : '';
+    var target = ' data-fpm-path="' + esc(data.install_path || '') + '"';
+    var controls = '';
+    if (data.ambiguous) {
+      controls = esc(t('fpm.ambiguous'));
+    } else if (data.fpm_binary && data.conf_path && data.install_path) {
+      controls = data.running
+        ? btn('stop', t('common.stop'), target + ' data-fpm-stop="' + data.master_pid + '"')
+        : btn('play', t('common.start'), target + ' data-fpm-start="1"');
+    }
     var summary = '<div class="summary">' + esc(data.install || '') + ' ' + esc(data.version || '') +
       ' · ' + badge(data.running, data.running ? t('common.running') : t('common.stopped'), data.running ? 'on' : 'info') +
       (data.master_pid ? ' · ' + t('common.master_pid') + ' ' + data.master_pid : '') +
@@ -1247,6 +1276,9 @@
       ' ' + btn('host', t('common.system'), ' data-systemd-scope="system"', systemdScope === 'system' ? 'active' : '') +
       (isWindows ? '' : ' ' + btn('tool', t('common.user'), ' data-systemd-scope="user"', systemdScope === 'user' ? 'active' : '')) +
       ' <input class="ini-search" data-systemd-search="1" placeholder="' + t('systemd.filter') + '" value="' + esc(systemdFilter) + '"></div>';
+    if (systemdScope === 'user' && data.user_error) {
+      return summary + '<div class="summary">' + esc(data.user_error) + '</div>';
+    }
     var rows = shown.map(function (it) {
       var active = it.sub === 'running' || it.active === 'active';
       var unitAttrs = ' data-unit="' + esc(it.unit) + '" data-scope="' + esc(it.scope) + '"';
@@ -1690,53 +1722,49 @@
   }
 
   function load(cmd, force) {
+    var version = ++pageVersion;
+    Object.keys(jobs).forEach(function (slot) {
+      if (slot !== 'warmup' || cmd === 'app_info' || cmd === 'runtimes') abandonJob(slot);
+    });
     current = cmd;
     syncInstallSelect(cmd);
     syncDetailTabs(cmd);
     refreshSpin(true);
-    if (cmd !== 'apt' && cmd !== 'systemd' && cmd !== 'docker') stopAsyncPoll(cmd);
-    if (cmd === 'apt') {
-      startAsyncInventory('apt', 'package_inventory',
-        t('loading.bg_packages'),
-        function (data) { render(data); }, !!force);
-      return;
-    }
-    if (cmd === 'systemd') {
-      startAsyncInventory('systemd', 'service_inventory',
-        t('loading.bg_services'),
-        function (data) { render(data); }, !!force);
-      return;
-    }
-    if (cmd === 'docker') {
-      startAsyncInventory('docker', 'docker_inventory',
-        t('loading.bg_docker'),
-        function (data) { render(data); }, !!force, 'docker');
-      return;
-    }
     var p = cmdPayload(cmd);
     if (force) p.refresh = true;
+    var kinds = {apt: 'package_inventory', systemd: 'service_inventory', docker: 'docker_inventory'};
+    var kind = kinds[cmd] || cmd;
+    var immediate = cmd === 'system_settings';
     if (!force && cmd === 'app_info' && overviewCache) {
       render(overviewCache);
+      refreshSpin(true);
     } else {
-      panel.innerHTML = renderLoadingState(t('loading.title'), t('loading.desc'), {skeleton: false});
+      panel.innerHTML = renderLoadingState(asyncInventoryTitle(kind), t('loading.desc'),
+        {skeleton: !!kinds[cmd], cancelable: !immediate});
     }
-    invoke(cmd, p)
-      .then(function (data) {
-        if (data && data.version) {
-          document.getElementById('app-version').textContent = 'TypePHP FlyEnv v' + data.version;
-        }
-        if (cmd === 'app_info') overviewCache = data;
-        render(data);
-      }, function (err) {
-        refreshSpin(false);
-        panel.innerHTML = renderLoadingState(t('loading.failed'), t('common.error') + ': ' + err.message, {
-          error: true, retryCmd: cmd
-        });
-      });
+    function fail(err) {
+      if (pageVersion !== version) return;
+      refreshSpin(false);
+      panel.innerHTML = renderLoadingState(t('loading.failed'), err.message, {error: true, retryCmd: cmd});
+    }
+    function ready(data) {
+      if (pageVersion !== version) return;
+      if (!data || data.ok === false) return fail(new Error(data && data.error || t('common.error')));
+      if (cmd === 'app_info') {
+        overviewCache = data;
+        document.getElementById('app-version').textContent = 'TypePHP FlyEnv v' + data.version;
+      }
+      render(data);
+      if (!warmed && cmd === 'php_list') {
+        warmed = true;
+        runJob('warmup', 'warmup', {}, function () {}, function () {});
+      }
+    }
+    if (immediate) invoke(cmd, p).then(ready, fail);
+    else runJob('page', kind, p, ready, fail);
   }
 
   function select(cmd, label) {
-    stopAsyncPoll(current);
     var navCmd = PHP_DETAIL_CMDS.indexOf(cmd) >= 0 ? 'php_list' : cmd;
     nav.querySelectorAll('button').forEach(function (b) {
       b.classList.toggle('active', b.getAttribute('data-cmd') === navCmd);
@@ -1765,8 +1793,9 @@
   });
 
   delegateClick(panel, 'button[data-db-tab]', function () {
+    abandonJob('database');
     dbTab = this.getAttribute('data-db-tab');
-    if (dbData) panel.innerHTML = renderDatabases(dbData);
+    if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
   });
 
   if (selector) {
@@ -1899,14 +1928,14 @@
   }
 
   function rerenderDatabases() {
-    if (dbData) panel.innerHTML = renderDatabases(dbData);
+    if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
   }
 
   function loadMysqlTables(database, andFirstTable) {
     var p = dbSqlPayload('mysql');
     p.database = database;
     dbSqlConn.mysql.database = database;
-    return invoke('db_mysql_tables', p).then(function (res) {
+    return runJob('database', 'db_mysql_tables', p, function (res) {
       if (!res.ok) {
         dbMysqlSession.error = res.error || t('db.sql_error');
         dbMysqlSession.tables = [];
@@ -1947,7 +1976,7 @@
     p.table = table;
     p.page = page || 1;
     p.page_size = dbMysqlSession.page_size || 50;
-    return invoke('db_mysql_rows', p).then(function (res) {
+    return runJob('database', 'db_mysql_rows', p, function (res) {
       if (!res.ok) {
         dbMysqlSession.error = res.error || t('db.sql_error');
         dbMysqlSession.columns = [];
@@ -1975,7 +2004,7 @@
   function fetchDockerLogs(force) {
     var p = {target: dockerLogsTarget, lines: dockerLogLines};
     if (force) p.refresh = true;
-    invoke('docker_logs', p).then(function (res) {
+    runJob('docker_logs', 'docker_logs', p, function (res) {
       dockerLogsContent = res.ok ? (res.content || t('empty.no_log_output')) :
         (t('common.error') + ': ' + (res.error || res.content || t('action.err_logs')));
       if (dockerData) panel.innerHTML = renderDocker(dockerData);
@@ -1986,7 +2015,7 @@
   }
 
   function rerenderProjects() {
-    if (!projectsData) return;
+    if (current !== 'projects' || !projectsData) return;
     if (projectDetailPath) {
       var found = null;
       (projectsData.projects || []).forEach(function (it) {
@@ -2002,9 +2031,18 @@
   }
 
   panel.addEventListener('click', function (e) {
+    var cancel = e.target.closest('button[data-job-cancel]');
+    if (cancel && jobs.page) {
+      cancel.disabled = true;
+      cancel.textContent = t('loading.canceling');
+      jobs.page.cancel = true;
+      jobs.page.wake();
+      return;
+    }
     var cmdBtn = e.target.closest('button[data-cmd]');
     if (cmdBtn) {
-      select(cmdBtn.getAttribute('data-cmd'));
+      if (cmdBtn.classList.contains('async-retry')) load(cmdBtn.getAttribute('data-cmd'), true);
+      else select(cmdBtn.getAttribute('data-cmd'));
       return;
     }
     if (e.target.closest('button[data-project-add-open]')) {
@@ -2020,12 +2058,13 @@
       rerenderProjects();
       return;
     }
+    var pickVersion = pageVersion;
     var pickDirBtn = e.target.closest('button[data-project-pick-dir]');
     if (pickDirBtn) {
       pickDirBtn.disabled = true;
       window.typephp.dialog.selectDir({title: t('project.choose_title')}).then(function (res) {
         pickDirBtn.disabled = false;
-        if (!res || res.canceled || !res.path) return;
+        if (pickVersion !== pageVersion || !projectFormOpen || !res || res.canceled || !res.path) return;
         projectForm.path = res.path;
         if (!projectForm.nameTouched) {
           var parts = res.path.replace(/\\/g, '/').split('/');
@@ -2034,7 +2073,7 @@
         rerenderProjects();
       }, function (err) {
         pickDirBtn.disabled = false;
-        showActionError(err.message);
+        if (pickVersion === pageVersion && projectFormOpen) showActionError(err.message);
       });
       return;
     }
@@ -2045,7 +2084,7 @@
         return;
       }
       submitBtn.disabled = true;
-      invoke('project_add', {path: projectForm.path, name: projectForm.name}).then(function (res) {
+      runJob('project', 'project_add', {path: projectForm.path, name: projectForm.name}, function (res) {
         submitBtn.disabled = false;
         if (!res.ok) {
           showActionError(res.error || t('common.error'));
@@ -2093,7 +2132,7 @@
     var projectRefresh = e.target.closest('button[data-project-refresh]');
     if (projectRefresh) {
       projectRefresh.disabled = true;
-      invoke('project_refresh', {path: projectRefresh.getAttribute('data-project-refresh')}).then(function (res) {
+      runJob('project', 'project_refresh', {path: projectRefresh.getAttribute('data-project-refresh')}, function (res) {
         if (!res.ok) showActionError(res.error || t('common.error'));
         else load('projects');
       }, function (err) { showActionError(err.message); });
@@ -2113,7 +2152,7 @@
       }
       projectRemoveConfirm = '';
       projectRemove.disabled = true;
-      invoke('project_remove', {path: remPath}).then(function (res) {
+      runJob('project', 'project_remove', {path: remPath}, function (res) {
         if (!res.ok) showActionError(res.error || t('common.error'));
         else {
           if (projectDetailPath === remPath) projectDetailPath = '';
@@ -2127,6 +2166,7 @@
       var enableTray = trayToggle.getAttribute('data-settings-tray') === '1';
       trayToggle.disabled = true;
       invoke('settings_set', {tray_enabled: enableTray}).then(function (res) {
+        if (res.ok === false) { trayToggle.disabled = false; showActionError(res.error); return; }
         settingsData = res;
         if (enableTray) {
           window.typephp.tray.set({
@@ -2149,6 +2189,7 @@
     }
     var dockerTab = e.target.closest('button[data-docker-view]');
     if (dockerTab) {
+      abandonJob('docker_logs');
       dockerView = dockerTab.getAttribute('data-docker-view');
       dockerPruneConfirm = '';
       if (dockerData) panel.innerHTML = renderDocker(dockerData);
@@ -2214,9 +2255,9 @@
     }
     var dbRedisRefresh = e.target.closest('button[data-db-redis-refresh]');
     if (dbRedisRefresh) {
-      invoke('db_redis_info', {}).then(function (res) {
+      runJob('database', 'db_redis_info', {}, function (res) {
         dbRedisInfo = res;
-        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
       });
@@ -2225,11 +2266,11 @@
     var dbRedisKeysBtn = e.target.closest('button[data-db-redis-keys]');
     if (dbRedisKeysBtn) {
       dbRedisKeysBtn.disabled = true;
-      invoke('db_redis_keys', {pattern: dbRedisPattern}).then(function (res) {
+      runJob('database', 'db_redis_keys', {pattern: dbRedisPattern}, function (res) {
         if (!res.ok) showActionError(res.error || t('action.err_redis_info'));
         else {
           dbRedisKeys = res;
-          if (dbData) panel.innerHTML = renderDatabases(dbData);
+          if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
         }
       }, function (err) {
         showActionError(err.message);
@@ -2239,11 +2280,11 @@
     var dbRedisKey = e.target.closest('button[data-db-redis-key]');
     if (dbRedisKey) {
       dbRedisValue = null;
-      invoke('db_redis_get', {key: dbRedisKey.getAttribute('data-db-redis-key')}).then(function (res) {
+      runJob('database', 'db_redis_get', {key: dbRedisKey.getAttribute('data-db-redis-key')}, function (res) {
         if (!res.ok) showActionError(res.error || t('action.err_redis_get'));
         else {
           dbRedisValue = res;
-          if (dbData) panel.innerHTML = renderDatabases(dbData);
+          if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
         }
       }, function (err) {
         showActionError(err.message);
@@ -2254,7 +2295,7 @@
     if (dbFlush) {
       if (dbFlushConfirm !== '1') {
         dbFlushConfirm = '1';
-        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
         return;
       }
       dbFlushConfirm = '';
@@ -2274,11 +2315,11 @@
     var dbSqliteBtn = e.target.closest('button[data-db-sqlite-inspect]');
     if (dbSqliteBtn) {
       dbSqliteBtn.disabled = true;
-      invoke('db_sqlite_inspect', {path: dbSqlitePath}).then(function (res) {
+      runJob('database', 'db_sqlite_inspect', {path: dbSqlitePath}, function (res) {
         if (!res.ok) showActionError(res.error || t('action.err_sqlite'));
         else {
           dbSqliteResult = res;
-          if (dbData) panel.innerHTML = renderDatabases(dbData);
+          if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
         }
       }, function (err) {
         showActionError(err.message);
@@ -2299,6 +2340,7 @@
       return;
     }
     if (e.target.closest('button[data-db-sql-disconnect]')) {
+      abandonJob('database');
       dbMysqlSession = {
         connected: false, version: '', databases: [], database: '',
         tables: [], table: '', columns: [], rows: [], row_count: 0,
@@ -2315,7 +2357,7 @@
     var dbSqlConnect = e.target.closest('button[data-db-sql-connect]');
     if (dbSqlConnect) {
       dbSqlConnect.disabled = true;
-      invoke('db_mysql_connect', dbSqlPayload('mysql')).then(function (res) {
+      runJob('database', 'db_mysql_connect', dbSqlPayload('mysql'), function (res) {
         dbSqlConnect.disabled = false;
         if (!res.ok) {
           dbMysqlSession.connected = false;
@@ -2351,10 +2393,10 @@
     if (dbSqlTablesBtn) {
       var tEngine = dbSqlEngine();
       dbSqlTablesBtn.disabled = true;
-      invoke('db_sql_tables', dbSqlPayload(tEngine)).then(function (res) {
+      runJob('database', 'db_sql_tables', dbSqlPayload(tEngine), function (res) {
         dbSqlTablesByEngine[tEngine] = res;
         dbSqlResultByEngine[tEngine] = res.ok ? null : {ok: false, error: res.error};
-        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
       });
@@ -2366,9 +2408,9 @@
       dbSqlRunBtn.disabled = true;
       var sqlPayload = dbSqlPayload(rEngine);
       sqlPayload.sql = dbSqlTextByEngine[rEngine];
-      invoke('db_sql_query', sqlPayload).then(function (res) {
+      runJob('database', 'db_sql_query', sqlPayload, function (res) {
         dbSqlResultByEngine[rEngine] = res;
-        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
       });
@@ -2380,9 +2422,9 @@
       dbSqlTableBtn.disabled = true;
       var sqlPayload = dbSqlPayload(sEngine);
       sqlPayload.table = dbSqlTableBtn.getAttribute('data-db-sql-table');
-      invoke('db_sql_schema', sqlPayload).then(function (res) {
+      runJob('database', 'db_sql_schema', sqlPayload, function (res) {
         dbSqlResultByEngine[sEngine] = res;
-        if (dbData) panel.innerHTML = renderDatabases(dbData);
+        if (current === 'databases' && dbData) panel.innerHTML = renderDatabases(dbData);
       }, function (err) {
         showActionError(err.message);
       });
@@ -2410,6 +2452,7 @@
     }
     var aptTab = e.target.closest('button[data-apt-view]');
     if (aptTab) {
+      abandonJob('apt_search');
       aptView = aptTab.getAttribute('data-apt-view');
       if (aptData) panel.innerHTML = renderApt(aptData);
       return;
@@ -2417,7 +2460,7 @@
     var aptSearchBtn = e.target.closest('button[data-apt-do-search]');
     if (aptSearchBtn) {
       aptSearchBtn.disabled = true;
-      invoke('apt_search', {q: aptQuery}).then(function (res) {
+      runJob('apt_search', 'apt_search', {q: aptQuery}, function (res) {
         aptSearchResults = res.items || [];
         if (!res.ok) showActionError(res.error || t('action.err_apt_search'));
         if (aptData) panel.innerHTML = renderApt(aptData);
@@ -2471,7 +2514,7 @@
       var dp = payload();
       dp.name = extName;
       extDetail.disabled = true;
-      invoke('extension_detail', dp).then(function (res) {
+      runJob('extension_detail', 'extension_detail', dp, function (res) {
         if (res.ok) {
           iniData = res;
           panel.innerHTML = renderExtensionDetail(res);
@@ -2490,15 +2533,24 @@
     var fpmBtn = e.target.closest('button[data-fpm-start], button[data-fpm-stop]');
     if (fpmBtn) {
       var isStart = fpmBtn.hasAttribute('data-fpm-start');
+      var fpmPath = fpmBtn.getAttribute('data-fpm-path');
+      if (!fpmPath || fpmPath !== selectedPath) {
+        showActionError(t('fpm.changed'));
+        return;
+      }
+      var fpmTarget = {path: fpmPath};
+      if (!isStart) fpmTarget.master_pid = Number(fpmBtn.getAttribute('data-fpm-stop'));
       fpmBtn.disabled = true;
-      invoke(isStart ? 'fpm_start' : 'fpm_stop', payload()).then(function (res) {
+      invoke(isStart ? 'fpm_start' : 'fpm_stop', fpmTarget).then(function (res) {
+        fpmBtn.disabled = false;
         if (res.ok) {
-          load('fpm_status');
+          if (current === 'fpm_status' && selectedPath === fpmPath) load('fpm_status', true);
         } else {
           showActionError((res.error || 'fpm control failed') +
             (res.output ? '\n' + res.output : ''));
         }
       }, function (err) {
+        fpmBtn.disabled = false;
         showActionError(err.message);
       });
       return;
@@ -2617,7 +2669,6 @@
 
   window.addEventListener('DOMContentLoaded', function () {
     select('php_list', 'PHP');
-    invoke('app_info', {}).then(function (data) { overviewCache = data; }, function () {});
     invoke('db_credentials_get', {engine: 'mysql'}).then(function (res) {
       var saved = res && res.credentials;
       if (!saved) return;
@@ -2628,8 +2679,6 @@
       if (saved.database) dbSqlConn.mysql.database = saved.database;
       if (current === 'databases') rerenderDatabases();
     }).catch(function () {});
-    // Warm static caches in a detached child after the window is visible.
-    invoke('warmup_start', {}).catch(function () {});
     if (window.typephp && window.typephp.tray) {
       invoke('system_settings', {}).then(function (res) {
         settingsData = res;

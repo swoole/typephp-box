@@ -29,7 +29,7 @@ function typephp_db_listening_ports(): array
         return $ports;
     }
     if (typephp_is_macos()) {
-        $out = (string)shell_exec(typephp_timeout_cmd('5s', 'lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null'));
+        $out = typephp_shell_exec(typephp_timeout_cmd('5s', 'lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null'));
         foreach (explode("\n", $out) as $line) {
             if (preg_match('/:([0-9]+)\s+\(LISTEN\)/', $line, $m) === 1) {
                 $ports[$m[1]] = true;
@@ -37,7 +37,7 @@ function typephp_db_listening_ports(): array
         }
         return $ports;
     }
-    $out = (string)shell_exec(typephp_timeout_cmd('5s', 'ss -ltn 2>/dev/null'));
+    $out = typephp_shell_exec(typephp_timeout_cmd('5s', 'ss -ltn 2>/dev/null'));
     foreach (explode("\n", $out) as $line) {
         $fields = typephp_split_fields($line);
         if (count($fields) < 4) {
@@ -64,7 +64,7 @@ function typephp_db_container_ports(): array
         return [];
     }
     $format = '{{.Names}}\t{{.Ports}}';
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd('8s', escapeshellarg($bin) . ' ps --format ' . escapeshellarg($format) . ' 2>/dev/null')
     );
     $ports = [];
@@ -193,7 +193,7 @@ function typephp_db_redis_run(string $args, int $timeout): string
     if ($bin === '') {
         return 'redis-cli not found';
     }
-    return trim((string)shell_exec(
+    return trim(typephp_shell_exec(
         typephp_timeout_cmd((string)$timeout . 's', escapeshellarg($bin) . ' -h 127.0.0.1 -p 6379 ' . $args . ' 2>&1')
     ));
 }
@@ -305,8 +305,8 @@ function typephp_db_sqlite_inspect(array $payload): array
         return $cached;
     }
     $q = escapeshellarg($bin) . ' ' . escapeshellarg($path);
-    $tables = trim((string)shell_exec(typephp_timeout_cmd('5s', $q . ' ".tables" 2>&1')));
-    $schema = trim((string)shell_exec(typephp_timeout_cmd('5s', $q . ' ".schema" 2>&1')));
+    $tables = trim(typephp_shell_exec(typephp_timeout_cmd('5s', $q . ' ".tables" 2>&1')));
+    $schema = trim(typephp_shell_exec(typephp_timeout_cmd('5s', $q . ' ".schema" 2>&1')));
     if (strlen($schema) > 20000) {
         $schema = substr($schema, 0, 20000) . '... (truncated)';
     }
@@ -381,8 +381,9 @@ function typephp_db_sql_is_readonly(string $sql): bool
 /** Execute one read-only SQL statement via the local CLI using a temp SQL file. */
 function typephp_db_sql_exec(array $target, string $sql, bool $withHeader = false): array
 {
-    $sqlFile = typephp_home_dir() . '/.typephp/flyenv-sql-' . getmypid() . '.sql';
-    if (file_put_contents($sqlFile, $sql, LOCK_EX) === false) {
+    $sqlFile = (string)tempnam(sys_get_temp_dir(), 'flyenv-sql-');
+    if ($sqlFile === '' || file_put_contents($sqlFile, $sql, LOCK_EX) !== strlen($sql)) {
+        if ($sqlFile !== '') @unlink($sqlFile);
         return ['ok' => false, 'error' => 'cannot write temporary SQL file'];
     }
     $engine = $target['engine'];
@@ -414,8 +415,12 @@ function typephp_db_sql_exec(array $target, string $sql, bool $withHeader = fals
         $cmd = typephp_timeout_cmd('10s',
             'env ' . escapeshellarg($env . '=' . $target['password']) . ' ' . $args);
     }
-    $out = trim((string)shell_exec($cmd));
-    @unlink($sqlFile);
+    try {
+        $raw = typephp_shell_exec($cmd);
+    } finally {
+        @unlink($sqlFile);
+    }
+    $out = $withHeader ? $raw : trim($raw);
     $maxChars = $withHeader ? 120000 : 20000;
     $maxLines = $withHeader ? 250 : 200;
     if (strlen($out) > $maxChars) {
@@ -500,8 +505,7 @@ function typephp_db_credentials_save(array $payload): array
         'database' => $target['database'],
     ];
     $file = typephp_db_credentials_path();
-    $json = (string)json_encode($all, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if (file_put_contents($file, $json, LOCK_EX) === false) {
+    if (!typephp_write_json($file, $all)) {
         return ['ok' => false, 'error' => 'cannot save credentials'];
     }
     @chmod($file, 0600);
@@ -567,14 +571,13 @@ function typephp_db_sql_rows(array $target, string $sql, int $rowLimit = 50): ar
     if (!$res['ok']) {
         return $res;
     }
-    $lines = explode("\n", trim((string)$res['output']));
-    $header = count($lines) > 0 ? trim((string)$lines[0]) : '';
+    $lines = explode("\n", str_replace("\r\n", "\n", (string)$res['output']));
+    // Drop just the record terminator. A blank line can be a one-column row.
+    if ($lines[count($lines) - 1] === '') array_pop($lines);
+    $header = count($lines) > 0 ? (string)$lines[0] : '';
     $columns = $header !== '' ? explode("\t", $header) : [];
     $rows = [];
     for ($i = 1; $i < count($lines); $i++) {
-        if (trim((string)$lines[$i]) === '') {
-            continue;
-        }
         $rows[] = explode("\t", (string)$lines[$i]);
         if (count($rows) >= $rowLimit) {
             break;

@@ -45,14 +45,14 @@ function typephp_dispatch(string $request_json): string
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
         }
         if ($cmd === 'dialog_message') {
-            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $title = isset($payload['title']) ? (string)$payload['title'] : typephp_release_name();
             $message = isset($payload['message']) ? (string)$payload['message'] : '';
             $kind = isset($payload['kind']) ? (int)$payload['kind'] : 0;
             webview_dialog_message($title, $message, $kind);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['shown' => true]]);
         }
         if ($cmd === 'dialog_confirm') {
-            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $title = isset($payload['title']) ? (string)$payload['title'] : typephp_release_name();
             $message = isset($payload['message']) ? (string)$payload['message'] : '';
             webview_dialog_confirm($title, $message);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['opened' => true]]);
@@ -90,7 +90,7 @@ function typephp_dispatch(string $request_json): string
             if ($icon !== '') {
                 webview_tray_set_icon($icon);
             }
-            $tooltip = isset($payload['tooltip']) ? (string)$payload['tooltip'] : 'TypePHP FlyEnv';
+            $tooltip = isset($payload['tooltip']) ? (string)$payload['tooltip'] : typephp_release_name();
             webview_tray_set_tooltip($tooltip);
             webview_tray_set_menu((string)json_encode($menu, JSON_UNESCAPED_UNICODE));
             $show = (!isset($payload['show']) || $payload['show'] !== false)
@@ -120,7 +120,7 @@ function typephp_dispatch(string $request_json): string
                 'result' => ['ok' => true, 'bytes' => strlen($text)]]);
         }
         if ($cmd === 'notify') {
-            $title = isset($payload['title']) ? (string)$payload['title'] : 'TypePHP FlyEnv';
+            $title = isset($payload['title']) ? (string)$payload['title'] : typephp_release_name();
             $message = isset($payload['message']) ? (string)$payload['message'] : '';
             webview_notify($title, $message);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['shown' => true]]);
@@ -152,7 +152,9 @@ function typephp_dispatch(string $request_json): string
                 'maximized' => isset($payload['maximized']) && $payload['maximized'] === true,
             ];
             $file = typephp_home_dir() . '/.typephp/flyenv-window';
-            file_put_contents($file, (string)json_encode($state), LOCK_EX);
+            if (!typephp_write_json($file, $state)) {
+                return typephp_ipc_json(['id' => $id, 'ok' => false, 'error' => 'cannot save window state']);
+            }
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => ['saved' => true]]);
         }
         if ($cmd === 'theme_set') {
@@ -192,8 +194,8 @@ function typephp_dispatch(string $request_json): string
             $result = typephp_async_job_start($payload);
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
         }
-        if ($cmd === 'async_job_status') {
-            $result = typephp_async_job_status($payload);
+        if ($cmd === 'async_job_status' || $cmd === 'async_job_cancel') {
+            $result = typephp_async_job_status($payload, $cmd === 'async_job_cancel');
             return typephp_ipc_json(['id' => $id, 'ok' => true, 'result' => $result]);
         }
         $systemAction = SystemActionId::tryFrom($cmd);

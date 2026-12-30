@@ -98,6 +98,9 @@ function typephp_is_windows(): bool
 /** User home directory across Linux, macOS and Windows GUI environments. */
 function typephp_home_dir(): string
 {
+    if (typephp_is_selftest()) {
+        return (string)getenv('TYPEPHP_FLYENV_TEST_HOME');
+    }
     $home = (string)getenv('HOME');
     if ($home === '') {
         $home = (string)getenv('USERPROFILE');
@@ -170,31 +173,36 @@ function typephp_ps_run(string $script): string
         // Start-Job emits CLIXML progress/error records into stdout, which
         // corrupts plain-text parsing; redirecting a child process keeps the
         // output clean.
-        $dir = typephp_home_dir() . '/.typephp';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        $base = sys_get_temp_dir() . '/flyenv-ps-' . bin2hex(random_bytes(12));
+        $outFile = $base . '.out';
+        $errFile = $base . '.err';
+        $scriptFile = $base . '.ps1';
+        if (file_put_contents($scriptFile, "\xFF\xFE" . typephp_utf16le($wrapped)) === false) {
+            throw new RuntimeException('cannot prepare PowerShell script');
         }
-        $outFile = $dir . '/flyenv-ps.out';
-        $errFile = $dir . '/flyenv-ps.err';
-        $scriptFile = $dir . '/flyenv-ps.ps1';
-        file_put_contents($scriptFile, "\xFF\xFE" . typephp_utf16le($wrapped));
         $launcher = '$ProgressPreference="SilentlyContinue";'
             . '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;'
             . '$OutputEncoding=[System.Text.Encoding]::UTF8;'
             . '$p=Start-Process -FilePath "powershell" -ArgumentList '
             . '@("-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",'
-            . typephp_ps_quote($scriptFile) . ') -PassThru -WindowStyle Hidden '
+            . typephp_ps_quote('"' . $scriptFile . '"') . ') -PassThru -WindowStyle Hidden '
             . '-RedirectStandardOutput ' . typephp_ps_quote($outFile)
             . ' -RedirectStandardError ' . typephp_ps_quote($errFile) . '; '
             . 'if(-not $p.WaitForExit(20000)){$p.Kill()}; '
             . 'if(Test-Path -LiteralPath ' . typephp_ps_quote($outFile) . '){'
             . 'Get-Content -LiteralPath ' . typephp_ps_quote($outFile) . ' -Raw -Encoding UTF8}';
-        return (string)shell_exec(
-            'powershell -NoProfile -NonInteractive -EncodedCommand '
-            . (string)base64_encode(typephp_utf16le($launcher))
-        );
+        try {
+            return typephp_shell_exec(
+                'powershell -NoProfile -NonInteractive -EncodedCommand '
+                . (string)base64_encode(typephp_utf16le($launcher))
+            );
+        } finally {
+            @unlink($scriptFile);
+            @unlink($outFile);
+            @unlink($errFile);
+        }
     }
-    return (string)shell_exec(
+    return typephp_shell_exec(
         'powershell -NoProfile -NonInteractive -EncodedCommand ' . (string)base64_encode(typephp_utf16le($wrapped))
     );
 }
@@ -220,6 +228,9 @@ function typephp_is_absolute_path(string $path): bool
 /** Locate an executable across platforms; returns empty string when missing. */
 function typephp_cmd_available(string $name): string
 {
+    if (typephp_is_selftest()) {
+        return typephp_home_dir() . '/mock-' . $name;
+    }
     if (preg_match('/^[A-Za-z0-9_.+-]+$/D', $name) !== 1) {
         return '';
     }
@@ -230,22 +241,22 @@ function typephp_cmd_available(string $name): string
         $lines = explode("\n", $out);
         return count($lines) > 0 ? trim((string)$lines[0]) : '';
     }
-    return trim((string)shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null'));
+    return trim(typephp_shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null'));
 }
 
 /** Run a Windows cmd.exe command and capture its real exit code. */
-function typephp_win_run_status(string $command): array
+function typephp_win_run_status(string $command, bool $inventory = false): array
 {
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         'cmd /d /v:on /c "' . typephp_win_cmd($command) . ' & echo __TYPEPHP_EXIT:!ERRORLEVEL!"'
     );
-    $pos = strpos($out, '__TYPEPHP_EXIT:');
+    $pos = strrpos($out, '__TYPEPHP_EXIT:');
     $code = 1;
     if ($pos !== false) {
         $code = (int)trim(substr($out, $pos + strlen('__TYPEPHP_EXIT:')));
         $out = trim(substr($out, 0, $pos));
     }
-    if (strlen($out) > 200000) {
+    if (!$inventory && strlen($out) > 200000) {
         $out = substr($out, strlen($out) - 200000);
     }
     return ['ok' => $code === 0, 'code' => $code, 'output' => $out];
@@ -300,34 +311,19 @@ function typephp_timeout_cmd(string $duration, string $command): string
         if ($seconds < 1) {
             $seconds = 10;
         }
-        $dir = typephp_home_dir() . '/.typephp';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
-        }
-        // Per-command files let a detached worker queue several timed commands
-        // and avoid clobbering another invocation's command/output files.
-        $hash = substr(hash('sha256', $command), 0, 12);
-        $cmdFile = $dir . '/flyenv-cmd-' . $hash . '.txt';
-        $outFile = $dir . '/flyenv-cmd-' . $hash . '.out';
-        $errFile = $dir . '/flyenv-cmd-' . $hash . '.err';
-        $psFile = $dir . '/flyenv-timeout-' . $hash . '.ps1';
-        file_put_contents($cmdFile, $command);
-        $ps = '$ProgressPreference="SilentlyContinue";'
+        // Allocate redirection files in the process that will own and remove them.
+        // Cancellation before launch leaves no script or command file behind.
+        $ps = '$ErrorActionPreference="Stop";'
             . '[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;'
-            . '$OutputEncoding=[System.Text.Encoding]::UTF8;'
-            . '$c=Get-Content -LiteralPath $args[1] -Raw -Encoding UTF8;'
-            . '$p=Start-Process -FilePath "cmd.exe" -ArgumentList ("/d /c " + $c) '
-            . '-PassThru -WindowStyle Hidden -RedirectStandardOutput $args[2] '
-            . '-RedirectStandardError $args[3]; '
-            . 'if(-not $p.WaitForExit([int]$args[0]*1000)){'
-            . 'taskkill /T /F /PID $p.Id 2>$null | Out-Null}; '
-            . 'if(Test-Path -LiteralPath $args[2]){'
-            . 'Get-Content -LiteralPath $args[2] -Raw -Encoding UTF8}';
-        file_put_contents($psFile, "\xFF\xFE" . typephp_utf16le($ps));
-        return 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File '
-            . escapeshellarg($psFile) . ' ' . $seconds . ' '
-            . escapeshellarg($cmdFile) . ' ' . escapeshellarg($outFile) . ' '
-            . escapeshellarg($errFile);
+            . '$c=' . typephp_ps_quote($command) . ';'
+            . '$o=[IO.Path]::GetTempFileName();$e=[IO.Path]::GetTempFileName();'
+            . 'try { $p=Start-Process -FilePath "cmd.exe" -ArgumentList ("/d /c " + $c) '
+            . '-PassThru -WindowStyle Hidden -RedirectStandardOutput $o -RedirectStandardError $e;'
+            . 'if(-not $p.WaitForExit(' . ($seconds * 1000) . ')){'
+            . 'taskkill /T /F /PID $p.Id | Out-Null;exit 124};'
+            . '$p.WaitForExit();[Console]::Write([IO.File]::ReadAllText($o));exit $p.ExitCode'
+            . '} finally {Remove-Item -LiteralPath $o,$e -Force -ErrorAction SilentlyContinue}';
+        return 'powershell -NoProfile -NonInteractive -EncodedCommand ' . base64_encode(typephp_utf16le($ps));
     }
     if (!typephp_is_macos()) {
         return 'timeout ' . $duration . ' ' . $command;
@@ -353,7 +349,7 @@ function typephp_brew_env(): string
 /** Locate brew even when the GUI was launched with a minimal PATH. */
 function typephp_brew_binary(): string
 {
-    $bin = trim((string)shell_exec('command -v brew 2>/dev/null'));
+    $bin = trim(typephp_shell_exec('command -v brew 2>/dev/null'));
     if ($bin !== '') {
         return $bin;
     }
@@ -372,7 +368,7 @@ function typephp_sysctl_string(string $key): string
     if (!typephp_is_macos()) {
         return '';
     }
-    return trim((string)shell_exec('sysctl -n ' . escapeshellarg($key) . ' 2>/dev/null'));
+    return trim(typephp_shell_exec('sysctl -n ' . escapeshellarg($key) . ' 2>/dev/null'));
 }
 
 /** Read one key from `sw_vers -productVersion` / `-productName` on macOS. */
@@ -381,5 +377,5 @@ function typephp_sw_vers(string $flag): string
     if (!typephp_is_macos()) {
         return '';
     }
-    return trim((string)shell_exec('sw_vers ' . $flag . ' 2>/dev/null'));
+    return trim(typephp_shell_exec('sw_vers ' . $flag . ' 2>/dev/null'));
 }

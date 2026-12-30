@@ -28,14 +28,14 @@ function typephp_parse_launchd_units(string $out, string $scope): array
 /** Parse `launchctl list` output as read-only service information on macOS. */
 function typephp_launchd_units(string $scope): array
 {
-    $bin = trim((string)shell_exec('command -v launchctl 2>/dev/null'));
+    $bin = trim(typephp_shell_exec('command -v launchctl 2>/dev/null'));
     if ($bin === '') {
         return [];
     }
     $cmd = $scope === 'system' && !typephp_is_root() && typephp_has_sudo()
         ? 'sudo -n ' : '';
     $cmd .= escapeshellarg($bin) . ' list 2>/dev/null';
-    $out = (string)shell_exec(typephp_timeout_cmd('10s', $cmd));
+    $out = typephp_shell_exec(typephp_timeout_cmd('10s', $cmd));
     return typephp_parse_launchd_units($out, $scope);
 }
 
@@ -67,7 +67,7 @@ function typephp_systemd_units(string $scope): array
     if (typephp_is_macos()) {
         return typephp_launchd_units($scope);
     }
-    $bin = trim((string)shell_exec('command -v systemctl 2>/dev/null'));
+    $bin = trim(typephp_shell_exec('command -v systemctl 2>/dev/null'));
     if ($bin === '') {
         return [];
     }
@@ -76,7 +76,7 @@ function typephp_systemd_units(string $scope): array
         $cmd .= ' --user';
     }
     $cmd .= ' list-units --type=service --all --no-pager --no-legend 2>&1';
-    $out = (string)shell_exec($cmd);
+    $out = typephp_shell_exec($cmd);
     return typephp_parse_systemd_units($out, $scope);
 }
 
@@ -171,27 +171,39 @@ function typephp_cmd_systemd(array $payload): array
         typephp_cache_set('systemd', $result);
         return $result;
     }
-    $bin = trim((string)shell_exec(
+    $bin = trim(typephp_shell_exec(
         typephp_is_macos() ? 'command -v launchctl 2>/dev/null' : 'command -v systemctl 2>/dev/null'
     ));
     $systemOut = '';
     $userOut = '';
+    $userError = '';
     if ($bin !== '') {
         if (typephp_is_macos()) {
-            $systemOut = (string)shell_exec(
+            $systemOut = typephp_inventory_output(
                 typephp_timeout_cmd('10s', escapeshellarg($bin) . ' list 2>/dev/null')
             );
             $userOut = $systemOut;
         } else {
-            $systemOut = (string)shell_exec(
+            $systemOut = typephp_inventory_output(
                 typephp_timeout_cmd('10s', escapeshellarg($bin) . ' list-units --type=service --all --no-pager --no-legend 2>&1')
             );
-            $userOut = (string)shell_exec(
-                typephp_timeout_cmd('10s', escapeshellarg($bin) . ' --user list-units --type=service --all --no-pager --no-legend 2>&1')
-            );
+            typephp_job_checkpoint(55);
+            try {
+                $userOut = typephp_inventory_output(
+                    typephp_timeout_cmd('10s', escapeshellarg($bin) . ' --user list-units --type=service --all --no-pager --no-legend 2>&1')
+                );
+            } catch (RuntimeException $e) {
+                // A session without a user bus can still display system units.
+                typephp_job_checkpoint();
+                $userError = $e->getMessage();
+            }
         }
     }
     $result = typephp_build_systemd_result($systemOut, $userOut, $bin);
+    if ($userError !== '') {
+        $result['user_error'] = $userError;
+        return $result;
+    }
     typephp_cache_set('systemd', $result);
     return $result;
 }
@@ -243,7 +255,7 @@ function typephp_systemd_control(array $payload, string $action): array
     if (typephp_is_macos()) {
         return ['ok' => false, 'error' => 'macOS 使用 launchd；Systemd 服务启停仅适用于 Linux（此处仅只读展示）'];
     }
-    $bin = trim((string)shell_exec('command -v systemctl 2>/dev/null'));
+    $bin = trim(typephp_shell_exec('command -v systemctl 2>/dev/null'));
     if ($bin === '') {
         return ['ok' => false, 'error' => 'systemctl not found'];
     }
@@ -259,7 +271,7 @@ function typephp_systemd_control(array $payload, string $action): array
         $cmd .= ' --user';
     }
     $cmd .= ' ' . $action . ' ' . escapeshellarg($unit) . ' 2>&1';
-    $out = trim((string)shell_exec(typephp_timeout_cmd('25s', $cmd)));
+    $out = trim(typephp_shell_exec(typephp_timeout_cmd('25s', $cmd)));
     $lower = strtolower($out);
     $ok = strpos($lower, 'failed') === false
         && strpos($lower, 'denied') === false

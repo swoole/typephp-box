@@ -6,8 +6,8 @@ function typephp_route(ModuleId $id, array $payload): array
 {
     return match ($id) {
         ModuleId::Overview => typephp_cmd_overview($payload),
-        ModuleId::PhpVersions => typephp_cmd_php_list(),
-        ModuleId::Runtimes => typephp_cmd_languages(),
+        ModuleId::PhpVersions => typephp_cmd_php_list($payload),
+        ModuleId::Runtimes => typephp_cmd_languages($payload),
         ModuleId::Fpm => typephp_cmd_fpm_status($payload),
         ModuleId::Logs => typephp_cmd_logs($payload),
         ModuleId::Settings => typephp_cmd_system_settings(),
@@ -23,6 +23,9 @@ function typephp_route(ModuleId $id, array $payload): array
 function typephp_cmd_app_info(): AppInfo
 {
     $info = new AppInfo();
+    $release = typephp_release_info();
+    $info->name = (string)$release['name'];
+    $info->version = (string)$release['version'];
     $info->home = str_replace('\\', '/', typephp_home_dir());
     $info->phpVersion = (string)PHP_VERSION;
     $info->os = (string)PHP_OS_FAMILY;
@@ -35,42 +38,49 @@ function typephp_cmd_overview(array $payload): array
 {
     $cached = typephp_cache_get('overview', typephp_cache_force($payload) ? -1 : 30);
     if (count($cached) > 0) {
+        $release = typephp_release_info();
+        $cached['name'] = $release['name'];
+        $cached['version'] = $release['version'];
         return $cached;
     }
     $info = typephp_cmd_app_info()->toPayload();
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $masters = std::map<string, int>();
-    typephp_scan_fpm_processes($masters);
+    $installs = typephp_scan_php_installs();
     $fpmInstalls = 0;
     foreach ($installs as $candidate) {
-        $fpm = typephp_probe_fpm($candidate, $masters, false);
-        if ($fpm->fpmBinary !== '') {
+        if (typephp_fpm_binary($candidate) !== '') {
             $fpmInstalls++;
         }
     }
-    $logs = typephp_cmd_logs([]);
+    $nginx = typephp_cmd_nginx_status($payload);
     $info['php_installs'] = count($installs);
     $info['fpm_installs'] = $fpmInstalls;
-    $info['nginx'] = typephp_cmd_nginx_status([]);
-    $info['log_sources'] = count($logs['sources'] ?? []);
+    $info['nginx'] = $nginx;
+    // Reuse the selected installation and Nginx snapshot. Never read a log tail here.
+    $info['log_sources'] = 0;
+    $selected = typephp_cmd_install_target($installs, []);
+    if ($selected !== null) {
+        $sources = typephp_log_sources($selected, (string)($nginx['conf_path'] ?? ''));
+        $info['log_sources'] = count($sources);
+    }
     $info['saved_install'] = typephp_saved_install_path();
-    $info['system'] = typephp_cmd_system_info();
-    $info['languages'] = typephp_cmd_languages();
-    $info['env'] = typephp_cmd_env_vars();
+    typephp_job_checkpoint(35);
+    $info['system'] = typephp_cmd_system_info($payload);
+    typephp_job_checkpoint(60);
+    $info['languages'] = typephp_cmd_languages($payload);
+    typephp_job_checkpoint(90);
+    $info['env'] = typephp_cmd_env_vars($payload);
     typephp_cache_set('overview', $info);
     return $info;
 }
 
 /** Scan all compiled PHP installations and marshal at the JSON boundary. */
-function typephp_cmd_php_list(): array
+function typephp_cmd_php_list(array $payload = []): array
 {
-    $cached = typephp_cache_get('php_list', 300);
+    $cached = typephp_cache_get('php_list', typephp_cache_force($payload) ? -1 : 300);
     if (count($cached) > 0) {
         return $cached;
     }
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
+    $installs = typephp_scan_php_installs();
     $items = [];
     foreach ($installs as $install) {
         $items[] = $install->toPayload();
@@ -84,20 +94,9 @@ function typephp_cmd_php_list(): array
 }
 
 /** List .so extensions of the selected PHP installation with ini state. */
-function typephp_cmd_extension_list(array $payload): array
+function typephp_cmd_extension_list(PhpInstallation $install): array
 {
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $install = typephp_cmd_install_target($installs, $payload);
-    if ($install === null) {
-        return ['error' => 'PHP installation not found'];
-    }
-    $extensions = std::vector<PhpExtension>();
-    typephp_scan_extensions($install, $extensions);
-    $items = [];
-    foreach ($extensions as $ext) {
-        $items[] = $ext->toPayload();
-    }
+    $items = typephp_extension_items($install);
     return [
         'install' => $install->name,
         'version' => $install->version,
@@ -109,22 +108,12 @@ function typephp_cmd_extension_list(array $payload): array
 }
 
 /** Read php.ini directives of the selected installation. */
-function typephp_cmd_php_ini(array $payload): array
+function typephp_cmd_php_ini(PhpInstallation $install): array
 {
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $install = typephp_cmd_install_target($installs, $payload);
-    if ($install === null) {
-        return ['error' => 'PHP installation not found'];
-    }
-    $entries = std::vector<PhpIniEntry>();
-    typephp_scan_php_ini($install, $entries);
-    $items = [];
-    foreach ($entries as $entry) {
-        $items[] = $entry->toPayload();
-    }
+    $iniFiles = typephp_scan_ini_files($install);
+    $items = typephp_config_items($iniFiles);
     $files = [];
-    foreach (typephp_scan_ini_files($install) as $iniFile) {
+    foreach ($iniFiles as $iniFile) {
         $files[] = $iniFile;
     }
     return [
@@ -140,23 +129,22 @@ function typephp_cmd_php_ini(array $payload): array
 /** Inspect PHP-FPM binaries, configs and running master processes. */
 function typephp_cmd_fpm_status(array $payload): array
 {
-    $key = 'fpm_status:' . (string)($payload['path'] ?? '');
+    $key = 'fpm_status_v2:' . (string)($payload['path'] ?? '');
     $cached = typephp_cache_get($key, typephp_cache_force($payload) ? -1 : 10);
     if (count($cached) > 0) {
         return $cached;
     }
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
+    $installs = typephp_scan_php_installs();
     $install = typephp_cmd_install_target($installs, $payload);
     if ($install === null) {
         return ['error' => 'PHP installation not found'];
     }
-    $masters = std::map<string, int>();
-    typephp_scan_fpm_processes($masters);
+    $masters = typephp_scan_fpm_processes();
     $status = typephp_probe_fpm($install, $masters, true);
     $all = [];
     foreach ($installs as $candidate) {
-        $one = typephp_probe_fpm($candidate, $masters, false);
+        $one = $candidate->path === $install->path
+            ? $status : typephp_probe_fpm($candidate, $masters, false);
         $all[] = [
             'name' => $one->install,
             'version' => $one->version,
@@ -166,15 +154,12 @@ function typephp_cmd_fpm_status(array $payload): array
         ];
     }
     $result = $status->toPayload();
+    $result['install_path'] = $install->path;
     $result['installs'] = $all;
-    $configEntries = std::vector<FpmConfigEntry>();
-    typephp_scan_fpm_config($install, $configEntries);
-    $configItems = [];
-    foreach ($configEntries as $entry) {
-        $configItems[] = $entry->toPayload();
-    }
+    $files = typephp_fpm_config_files($install, $status);
+    $configItems = typephp_config_items($files);
     $configFiles = [];
-    foreach (typephp_fpm_config_files($install) as $file) {
+    foreach ($files as $file) {
         $configFiles[] = (string)$file;
     }
     $result['config_items'] = $configItems;
@@ -226,187 +211,6 @@ function typephp_module_descriptions(): std::array<string, 13>
         $packageDesc,
         '数据库客户端、服务状态与 Redis / SQLite 管理',
     ]);
-}
-
-/** Exercise #[Native] class/enum and std::array/std::vector in AOT code. */
-function typephp_selftest(): string
-{
-    $nav = new Navigation();
-    $buttons = $nav->renderButtons();
-    $versions = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($versions);
-    $descriptions = typephp_module_descriptions();
-    $exts = typephp_cmd_extension_list([]);
-    $detail = typephp_route_action(ActionId::PhpDetail, []);
-    $iniEntries = std::vector<PhpIniEntry>();
-    if (count($versions) > 0) {
-        typephp_scan_php_ini($versions[0], $iniEntries);
-    }
-    $fpmMasters = std::map<string, int>();
-    typephp_scan_fpm_processes($fpmMasters);
-    $fpmCount = 0;
-    foreach ($versions as $candidate) {
-        $fpm = typephp_probe_fpm($candidate, $fpmMasters, false);
-        if ($fpm->fpmBinary !== '') {
-            $fpmCount++;
-        }
-    }
-    $logs = typephp_cmd_logs([]);
-    $logCount = count($logs['sources'] ?? []);
-    $nginx = typephp_cmd_nginx_status([]);
-    $tmpDir = typephp_home_dir() . '/.typephp';
-    if (!is_dir($tmpDir)) {
-        mkdir($tmpDir, 0755, true);
-    }
-    $tmpIni = $tmpDir . '/flyenv-ini-selftest.ini';
-    file_put_contents($tmpIni, "memory_limit = 128M\n;max_execution_time = 30\n");
-    $setCommented = typephp_set_php_ini_directive($tmpIni, 'max_execution_time', '60');
-    $setAppended = typephp_set_php_ini_directive($tmpIni, 'opcache.enable', '1');
-    $written = (string)file_get_contents($tmpIni);
-    unlink($tmpIni);
-    $iniWriteOk = $setCommented && $setAppended
-        && strpos($written, 'max_execution_time = 60') !== false
-        && strpos($written, 'opcache.enable = 1') !== false;
-    $fpmEntries = std::vector<FpmConfigEntry>();
-    if (count($versions) > 0) {
-        typephp_scan_fpm_config($versions[0], $fpmEntries);
-    }
-    $languages = typephp_cmd_languages();
-    $langInstalled = 0;
-    foreach ($languages['items'] as $lang) {
-        if ($lang['installed']) {
-            $langInstalled++;
-        }
-    }
-    $system = typephp_cmd_system_info();
-    $tmpFpm = $tmpDir . '/flyenv-fpm-selftest.conf';
-    file_put_contents($tmpFpm, "pm = dynamic\n;pm.max_children = 5\n");
-    $fpmWriteOk = typephp_set_fpm_directive($tmpFpm, 'pm.max_children', '12')
-        && strpos((string)file_get_contents($tmpFpm), 'pm.max_children = 12') !== false;
-    unlink($tmpFpm);
-    return 'buttons=' . substr_count($buttons, 'data-cmd=')
-        . ' versions=' . count($versions)
-        . ' descriptions=' . count($descriptions)
-        . ' extensions=' . (int)($exts['total'] ?? 0)
-        . ' ini=' . count($iniEntries)
-        . ' ini_write=' . ($iniWriteOk ? 'ok' : 'fail')
-        . ' fpm=' . $fpmCount
-        . ' fpm_masters=' . count($fpmMasters)
-        . ' log_sources=' . $logCount
-        . ' nginx=' . (($nginx['running'] ?? false) ? 'up' : 'down')
-        . ' nginx_conf=' . strlen((string)($nginx['conf_path'] ?? ''))
-        . ' fpm_cfg=' . count($fpmEntries)
-        . ' fpm_write=' . ($fpmWriteOk ? 'ok' : 'fail')
-        . ' langs=' . $langInstalled
-        . ' cpu=' . (int)($system['cpu']['logical'] ?? 0)
-        . ' os=' . (string)($system['os']['id'] ?? '')
-        . ' configure_len=' . strlen((string)($detail['configure_options'] ?? ''))
-        . ' env=' . count(typephp_cmd_env_vars())
-        . ' first=' . $descriptions[0];
-}
-
-/** Execute the JSON IPC command matrix without a WebView for headless CI checks. */
-function typephp_ipc_selftest(): string
-{
-    $requests = [
-        '{"id":1,"cmd":"app_info","payload":{}}',
-        '{"id":2,"cmd":"php_list","payload":{}}',
-        '{"id":3,"cmd":"extension_list","payload":{}}',
-        '{"id":4,"cmd":"php_detail","payload":{}}',
-        '{"id":5,"cmd":"phpini_get","payload":{}}',
-        '{"id":6,"cmd":"phpini_set","payload":{"file":"/tmp/typephp-flyenv-nonexistent.ini","key":"memory_limit","value":"256M"}}',
-        '{"id":9,"cmd":"fpm_status","payload":{}}',
-        '{"id":10,"cmd":"nginx_status","payload":{}}',
-        '{"id":11,"cmd":"runtimes","payload":{}}',
-        '{"id":12,"cmd":"fpm_config_set","payload":{"file":"/tmp/typephp-flyenv-nonexistent.conf","key":"pm.max_children","value":"5"}}',
-        '{"id":13,"cmd":"extension_detail","payload":{"name":"swoole_loader"}}',
-        '{"id":14,"cmd":"fpm_stop","payload":{}}',
-        '{"id":15,"cmd":"logs","payload":{}}',
-        '{"id":16,"cmd":"logs","payload":{"category":"nginx"}}',
-        '{"id":17,"cmd":"docker","payload":{}}',
-        '{"id":18,"cmd":"systemd","payload":{}}',
-        '{"id":19,"cmd":"apt","payload":{}}',
-        '{"id":20,"cmd":"docker_start","payload":{"target":";id"}}',
-        '{"id":21,"cmd":"service_start","payload":{"unit":"bad;id"}}',
-        '{"id":22,"cmd":"apt_install","payload":{"package":"evil;id"}}',
-        '{"id":23,"cmd":"apt_search","payload":{"q":"nginx"}}',
-        '{"id":24,"cmd":"docker_logs","payload":{"target":";id"}}',
-        '{"id":25,"cmd":"docker_image_remove","payload":{"image":";rm -rf /"}}',
-        '{"id":26,"cmd":"databases","payload":{}}',
-        '{"id":27,"cmd":"db_redis_info","payload":{}}',
-        '{"id":28,"cmd":"db_redis_keys","payload":{"pattern":"*"}}',
-        '{"id":29,"cmd":"db_redis_get","payload":{"key":";BAD"}}',
-        '{"id":30,"cmd":"db_sqlite_inspect","payload":{"path":"/tmp/nope;rm -rf /"}}',
-        '{"id":31,"cmd":"async_job_start","payload":{"kind":"package_inventory","refresh":true}}',
-        '{"id":32,"cmd":"async_job_start","payload":{"kind":"service_inventory","refresh":true}}',
-        '{"id":33,"cmd":"tray_set","payload":{"tooltip":"TypePHP FlyEnv","menu":[{"id":"show","label":"Show"},{"id":"quit","label":"Quit"}]}}',
-        '{"id":34,"cmd":"tray_show","payload":{}}',
-        '{"id":35,"cmd":"tray_hide","payload":{}}',
-        '{"id":36,"cmd":"clipboard_read","payload":{}}',
-        '{"id":37,"cmd":"clipboard_write","payload":{"text":""}}',
-        '{"id":38,"cmd":"notify","payload":{"title":"TypePHP","message":"selftest"}}',
-        '{"id":39,"cmd":"window_focus","payload":{}}',
-        '{"id":40,"cmd":"async_job_start","payload":{"kind":"docker_inventory","refresh":true}}',
-        '{"id":41,"cmd":"db_sql_query","payload":{"engine":"evil","sql":"SELECT 1"}}',
-        '{"id":42,"cmd":"db_sql_query","payload":{"engine":"mysql","sql":"DROP TABLE users"}}',
-        '{"id":43,"cmd":"window_state_save","payload":{"width":10,"height":10}}',
-        '{"id":44,"cmd":"system_settings","payload":{}}',
-        '{"id":45,"cmd":"db_credentials_get","payload":{"engine":"mysql"}}',
-        '{"id":46,"cmd":"db_mysql_rows","payload":{"engine":"mysql","table":"bad;table"}}',
-        '{"id":47,"cmd":"db_mysql_tables","payload":{"engine":"mysql","host":"evil.example"}}',
-        '{"id":48,"cmd":"project_list","payload":{}}',
-        '{"id":49,"cmd":"project_add","payload":{"path":"/nonexistent/typephp-flyenv-proj","name":"bad"}}',
-        '{"id":50,"cmd":"project_remove","payload":{"path":"/nonexistent/typephp-flyenv-proj"}}',
-        '{"id":51,"cmd":"projects","payload":{}}',
-        '{"id":52,"cmd":"project_open","payload":{"path":"/nonexistent/typephp-flyenv-proj","target":"vscode"}}',
-        '{"id":53,"cmd":"project_open","payload":{"path":"/nonexistent/typephp-flyenv-proj","target":"evil"}}',
-    ];
-    $expectedRejections = [
-        43 => 'invalid window size',
-        52 => 'project not registered',
-        53 => 'unknown open target',
-    ];
-    $ok = 0;
-    $failed = 0;
-    $errors = [];
-    $jobs = [];
-    foreach ($requests as $raw) {
-        $res = typephp_dispatch($raw);
-        $data = json_decode($res, true);
-        $expectedError = null;
-        foreach ($expectedRejections as $requestId => $message) {
-            if (strpos($raw, '"id":' . $requestId . ',') !== false) {
-                $expectedError = $message;
-                break;
-            }
-        }
-        if ($expectedError !== null && is_array($data)
-            && isset($data['ok']) && $data['ok'] === false
-            && isset($data['error']) && $data['error'] === $expectedError) {
-            $ok++;
-        } elseif (is_array($data) && isset($data['ok']) && $data['ok'] === true) {
-            $ok++;
-            if (strpos($raw, 'async_job_start') !== false && is_array($data['result'])
-                && isset($data['result']['job_id'])) {
-                $jobs[] = (string)$data['result']['job_id'];
-            }
-        } else {
-            $failed++;
-            $errors[] = substr($raw, 0, 80) . ' -> ' . substr($res, 0, 200);
-        }
-    }
-    $assetCss = strlen(typephp_asset_read('ui/style.css'));
-    $assetLogo = strlen(typephp_asset_read('ui/assets/logo.png'));
-    $assetJquery = strlen(typephp_asset_read('ui/vendor/jquery.min.js'));
-    $assetOk = $assetCss > 0 && $assetLogo > 0 && $assetJquery > 0
-        && strlen(typephp_tray_icon_bytes()) > 0
-        && typephp_asset_read('../src/main.php') === ''
-        && !typephp_origin_allowed('https://evil.example')
-        && !typephp_command_allowed('evil_cmd');
-    return 'ok=' . $ok . ' failed=' . $failed
-        . ' asset=' . ($assetOk ? 'ok' : 'fail')
-        . ' jobs=' . implode(',', $jobs)
-        . ' errors=' . implode(' | ', $errors);
 }
 
 function typephp_cmd_planned(ModuleId $id, string $description): array

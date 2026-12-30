@@ -51,7 +51,7 @@ function typephp_scan_nginx_processes(std::map<string, int> $masters): void
         return;
     }
     if (typephp_is_macos()) {
-        $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
+        $lines = explode("\n", typephp_shell_exec('ps -axo pid=,command= 2>/dev/null'));
         foreach ($lines as $line) {
             $fields = typephp_split_fields($line);
             if (count($fields) < 3 || preg_match('/^[0-9]+$/D', $fields[0]) !== 1) {
@@ -130,7 +130,7 @@ function typephp_probe_nginx(std::map<string, int> $masters, bool $withDetails):
         }
     }
     if ($withDetails && $status->binary !== '' && $status->confPath !== '') {
-        $test = trim((string)shell_exec(
+        $test = trim(typephp_shell_exec(
             escapeshellarg($status->binary) . ' -t -c ' . escapeshellarg($status->confPath) . ' 2>&1'
         ));
         $status->configTest = trim($test);

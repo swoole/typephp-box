@@ -40,14 +40,8 @@ function typephp_cmd_settings_set(array $payload): array
         $value = $payload['tray_enabled'];
         $settings['tray_enabled'] = $value === true || $value === 1 || $value === '1';
     }
-    $dir = dirname(typephp_settings_path());
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
+    if (!typephp_write_json(typephp_settings_path(), $settings)) {
+        return ['ok' => false, 'error' => 'cannot save settings'];
     }
-    file_put_contents(
-        typephp_settings_path(),
-        (string)json_encode($settings, JSON_UNESCAPED_UNICODE),
-        LOCK_EX
-    );
     return $settings;
 }

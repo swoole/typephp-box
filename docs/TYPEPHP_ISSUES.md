@@ -1,6 +1,6 @@
 # TypePHP 编译器问题与缺口记录
 
-记录在开发 `typephp-flyenv` 样板项目过程中发现并复现的 TypePHP 编译器问题、缺口与诊断可改进点。所有条目均基于实际编译失败输出，按项目推进顺序编号。
+记录在开发 `typephp-flyenv` 样板项目过程中发现并复现的 TypePHP 编译器问题、缺口与诊断可改进点。历史条目保留首次复现的环境和输出。2026-12-30 的两项生成代码告警和复测结果见[独立报告](bugs/2026-12-30-typephp-codegen.md)。
 
 - 记录日期：2026-12-24
 - 环境：TypePHP `0.12.0`（`src/Translator.php`），PHP 8.5.1 NTS，Linux x86-64，GCC 11
@@ -14,7 +14,7 @@
 | TP-002 | 编译器缺陷 | 中 | 原生容器作为跨函数参数时类型匹配失败（取决于函数签名） | 已修复（编译器 `src/Parser/StdContainerTrait.php`） |
 | TP-003 | 诊断可改进 | 低 | `null` 初始化的局部变量无法承接 Native Class 实例 | 已改进诊断（编译器 `src/Parser/AssignOpTrait.php`） |
 | TP-004 | 文档缺口 | 低 | `embedded-files` 与 `__DIR__` 组合时的路径基准说明不清 | 已补充官方文档强调说明 |
-| TP-005 | 设计约束 | 信息 | 持有 Native Object 的原生容器不能通过 return 逃逸 GC root | 暂缓，后续再解决（当前遵循既定写法） |
+| TP-005 | 设计约束 | 信息 | 含 Native 对象的容器返回值 | 已解除，支持在分支和循环中接收、重新绑定和解除绑定 |
 | TP-006 | 编译器缺陷 | 中 | `std::vector<#[Native] Class>` 下标元素不能直接传给接收该 Native Class 的函数 | 已修复（编译器 `src/TypeSystem/NativeTypeCompatibilityTrait.php`） |
 
 ---
@@ -158,9 +158,9 @@ Warning: file_get_contents(/.../typephp-flyenv/src/ui/index.html): Failed to ope
 
 ---
 
-## TP-005：持有 Native Object 的原生容器不能通过 return 逃逸 GC root
+## TP-005　含 Native 对象的容器返回与局部变量作用域（已解除）
 
-**现象**：
+旧版编译器曾给出以下错误。
 
 ```
 Fatal error: Containers holding Native objects cannot escape their GC root through a return in .../src/PhpInstall.php:148
@@ -168,11 +168,11 @@ Fatal error: Containers holding Native objects cannot escape their GC root throu
 
 **复现**：`function scan(): std::vector<PhpInstallation>` 在返回容器时触发。
 
-**说明**：`OBJECT_STORAGE_AND_PASSING_MODELS.md` 明确要求含 Native 元素的局部容器由创建它的函数顶层局部变量持有并登记容器 GC 根，因此属于既定设计而非缺陷。此处记录是为了给样板项目开发者提供明确约定。
+**2026-12-30 更新**　TypePHP 已支持由具名 Native 函数返回保存原生对象的容器。原有调用方预建容器再传入的写法仍可用于向同一个容器追加数据。
 
-**既定写法**：调用方创建 `std::vector<PhpInstallation>()`，被调函数以 `std::vector<PhpInstallation> $out` 按 C++ 引用接收并填充（省略 `&`）。
+普通 Box 容器自 `887a9202` 起可以在分支和循环内接收函数返回值，也可重新绑定到类型相同的容器。旧版 TypePHP 对原生对象容器还要求在函数顶层以新局部变量接收返回值。TypePHP `264a4bc1` 与 PHPX `fc40463` 通过 `NativeContainerSlot` 为这种容器管理存储与 GC 根，允许在分支和循环内接收、同类型重新绑定和 `unset()`。详见 [FlyEnv 概览页](../src/Commands.php) 和[容器自检](../src/Selftest.php)。
 
-**当前处置（2026-12-24）**：暂缓，后续再解决；样板项目继续遵循上述既定写法，不改编译器，也不在项目中尝试返回含 Native Object 的容器。
+FlyEnv 的 `typephp_selftest_containers()` 会交替读取两类配置文件，验证同一 `std::vector<string>` 变量可重新绑定。测试还会多次接收 `std::vector<LogSource>`，检查重新绑定后的内容及 `unset()` 之后的变量状态。
 
 ---
 
@@ -220,8 +220,8 @@ function main(): void {
 ## 复现代码位置
 
 本项目中对应的真实调用点与规避实现：
-- `src/Model.php`：`#[Native] enum ModuleId`、`#[Native] final class Navigation`（`std::array<ModuleId, 7>` + `std::vector<string>`）
-- `src/PhpInstall.php`：`#[Native] final class PhpInstallation` 与 `toPayload()`（TP-001 修复后可直接调用）、`typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void`（TP-005 约定）
+- `src/Model.php`：`#[Native] enum ModuleId`、`#[Native] final class Navigation`（`std::array<ModuleId, 12>` + `std::vector<string>`）
+- `src/PhpInstall.php`：`#[Native] final class PhpInstallation` 与 `toPayload()`（TP-001 修复后可直接调用）、`typephp_scan_php_installs(): std::vector<PhpInstallation>`（TP-005）。`src/Extensions.php` 与 `src/Logs.php` 也直接返回原生对象向量。
 - `src/00_support.php`、`src/Commands.php`、`src/Actions.php`：TP-002 规避已清理，统一调用 `typephp_cmd_install_target()` 返回 `?PhpInstallation`（同时消除了原先的 `$installs[0]` 有类型初值写法；TP-003 的 `$install = null; foreach ...` 模式已不再出现在项目中）
 - `src/main.php`：`__DIR__ . '/../ui/...'`（遵循 TP-004 强调的 `__DIR__` 基准规则，从 `src/` 回退到项目根）
-- `src/PhpIni.php`：`PhpIniEntry` 与 ini 解析/原子写回；`src/Commands.php` 的 `typephp_selftest()` 直接传 `$versions[0]`（TP-006 修复后可用）
+- `src/PhpIni.php` 中的 `IniDirective` 与 `typephp_config_items()` 供 php.ini 和 FPM 配置解析共用。

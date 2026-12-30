@@ -157,7 +157,7 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
         $install->version = typephp_read_define($versionFile, 'PHP_VERSION');
         $install->versionId = (int)typephp_read_define($versionFile, 'PHP_VERSION_ID');
         $code = 'echo PHP_VERSION . chr(124) . PHP_VERSION_ID . chr(124) . PHP_ZTS . chr(124) . PHP_DEBUG;';
-        $raw = trim((string)shell_exec(
+        $raw = trim(typephp_shell_exec(
             escapeshellarg($phpBin) . ' -r ' . escapeshellarg($code) . ' 2>NUL'
         ));
         $parts = explode('|', $raw);
@@ -206,7 +206,7 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
 
     $phpConfig = $path . '/bin/php-config';
     if (is_file($phpConfig)) {
-        $configured = trim((string)shell_exec(
+        $configured = trim(typephp_shell_exec(
             escapeshellarg($phpConfig) . ' --extension-dir 2>/dev/null'
         ));
         if ($configured !== '' && is_dir($configured)) {
@@ -246,8 +246,6 @@ function typephp_probe_php(string $path, PhpSource $source): ?PhpInstallation
     return $install;
 }
 
-/** Native container of native class instances, passed by C++ reference to
- *  stay within the caller's GC root. */
 /** Enumerate Windows PHP installation directories from common roots and PATH. */
 function typephp_win_scan_php_dirs(): std::vector<string>
 {
@@ -285,24 +283,33 @@ function typephp_win_scan_php_dirs(): std::vector<string>
     return $dirs;
 }
 
-function typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void
+#[Native]
+function typephp_scan_php_installs(): std::vector<PhpInstallation>
 {
-    $seen = std::map<string, int>();
+    $installs = std::vector<PhpInstallation>();
+    if (typephp_is_selftest()) {
+        $fixture = new PhpInstallation();
+        $fixture->name = 'php-fixture';
+        $fixture->path = typephp_home_dir();
+        $fixture->iniPath = $fixture->path . '/php.ini';
+        $fixture->extensionDir = $fixture->path . '/ext';
+        $installs[] = $fixture;
+        return $installs;
+    }
     if (typephp_is_windows()) {
-        foreach (typephp_win_scan_php_dirs() as $dir) {
-            $key = strtolower(str_replace('\\', '/', $dir));
-            if (isset($seen[$key])) {
-                continue;
-            }
-            $seen[$key] = 1;
+        // typephp_win_scan_php_dirs already deduplicates root and PATH candidates.
+        $windowsDirs = typephp_win_scan_php_dirs();
+        foreach ($windowsDirs as $dir) {
+            typephp_job_checkpoint();
             $install = typephp_probe_php($dir, PhpSource::Windows);
             if ($install !== null) {
                 $installs[] = $install;
             }
         }
-        return;
+        return $installs;
     }
     foreach (typephp_scan_php_roots() as $root) {
+        typephp_job_checkpoint();
         $pattern = typephp_is_macos() && strpos($root, '/Cellar') !== false
             ? $root . '/php-*/*'
             : $root . '/php-*';
@@ -311,6 +318,7 @@ function typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void
             continue;
         }
         foreach ($dirs as $dir) {
+            typephp_job_checkpoint();
             if (!is_dir($dir)) {
                 continue;
             }
@@ -320,4 +328,5 @@ function typephp_scan_php_installs(std::vector<PhpInstallation> $installs): void
             }
         }
     }
+    return $installs;
 }

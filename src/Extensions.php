@@ -33,9 +33,10 @@ final class PhpExtension
 function typephp_scan_ini_files(PhpInstallation $install): std::vector<string>
 {
     $files = std::vector<string>();
-    if ($install->iniPath !== '') {
-        $files[] = $install->iniPath;
+    if ($install->iniPath === '') {
+        return $files;
     }
+    $files[] = $install->iniPath;
     $scanDir = dirname($install->iniPath) . '/conf.d';
     $extra = glob($scanDir . '/*.ini');
     if (is_array($extra)) {
@@ -68,13 +69,17 @@ function typephp_ini_directive(string $line, string &$name): string
 }
 
 /** Scan .so files in the active extension directory with ini enable state. */
-function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtension> $out): void
+#[Native]
+function typephp_scan_extensions(PhpInstallation $install): std::vector<PhpExtension>
 {
+    $out = std::vector<PhpExtension>();
     if ($install->extensionDir === '') {
-        return;
+        return $out;
     }
     $enabled = std::map<string, string>();
+    $zend = std::map<string, bool>();
     foreach (typephp_scan_ini_files($install) as $iniFile) {
+        typephp_job_checkpoint();
         $lines = explode("\n", (string)file_get_contents($iniFile));
         foreach ($lines as $line) {
             $name = '';
@@ -85,6 +90,7 @@ function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtens
                     $name = (string)preg_replace('/^php_/', '', $name);
                 }
                 $enabled[$name] = $iniFile;
+                $zend[$name] = $key === 'zend_extension';
             }
         }
     }
@@ -93,7 +99,7 @@ function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtens
         : $install->extensionDir . '/*.so';
     $files = glob($pattern);
     if (!is_array($files)) {
-        return;
+        return $out;
     }
     foreach ($files as $file) {
         $base = basename($file);
@@ -103,13 +109,24 @@ function typephp_scan_extensions(PhpInstallation $install, std::vector<PhpExtens
         $ext = new PhpExtension();
         $ext->name = $name;
         $ext->file = $file;
-        $ext->zend = isset($enabled[$name]) && strpos((string)file_get_contents($enabled[$name]), 'zend_extension=' . $name) !== false;
         if (isset($enabled[$name])) {
+            $ext->zend = $zend[$name];
             $ext->state = ExtensionState::Enabled;
             $ext->source = $enabled[$name];
         }
         $out[] = $ext;
     }
+    return $out;
+}
+
+function typephp_extension_items(PhpInstallation $install): array
+{
+    $extensions = typephp_scan_extensions($install);
+    $items = [];
+    foreach ($extensions as $ext) {
+        $items[] = $ext->toPayload();
+    }
+    return $items;
 }
 
 /** Rewrite one ini file, enabling or disabling an extension directive. */

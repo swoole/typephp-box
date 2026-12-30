@@ -1,5 +1,6 @@
 name: typephp-flyenv
 version: 0.1.0
+# std::thread() requires a matching ZTS PHP/PHPX toolchain. See docs/THREADS.md.
 mode: bin
 cxx-std: c++17
 # GUI subsystem: do not attach a console window on launch.

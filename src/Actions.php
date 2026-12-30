@@ -17,8 +17,15 @@ enum ActionId: string
 
 function typephp_route_action(ActionId $id, array $payload): array
 {
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
+    if ($id === ActionId::FpmStart || $id === ActionId::FpmStop) {
+        if (!isset($payload['path']) || !is_string($payload['path']) || $payload['path'] === '') {
+            return ['ok' => false, 'error' => 'explicit PHP installation path required'];
+        }
+        if (typephp_is_selftest()) {
+            return ['ok' => false, 'error' => 'FPM control disabled during selftest'];
+        }
+    }
+    $installs = typephp_scan_php_installs();
     $install = typephp_cmd_install_target($installs, $payload);
     if ($install === null) {
         return ['error' => 'PHP installation not found'];
@@ -26,13 +33,13 @@ function typephp_route_action(ActionId $id, array $payload): array
 
     return match ($id) {
         ActionId::PhpDetail => typephp_action_php_detail($install),
-        ActionId::ExtensionList => typephp_cmd_extension_list($payload),
-        ActionId::PhpIniGet => typephp_cmd_php_ini($payload),
+        ActionId::ExtensionList => typephp_cmd_extension_list($install),
+        ActionId::PhpIniGet => typephp_cmd_php_ini($install),
         ActionId::ExtensionToggle => typephp_action_extension_toggle($install, $payload),
         ActionId::PhpIniSet => typephp_action_php_ini_set($install, $payload),
         ActionId::ExtensionDetail => typephp_action_extension_detail($install, $payload),
         ActionId::FpmStart => typephp_action_fpm_control($install, true),
-        ActionId::FpmStop => typephp_action_fpm_control($install, false),
+        ActionId::FpmStop => typephp_action_fpm_control($install, false, (int)($payload['master_pid'] ?? 0)),
         ActionId::FpmConfigSet => typephp_action_fpm_config_set($install, $payload),
     };
 }
@@ -48,7 +55,7 @@ function typephp_action_php_detail(PhpInstallation $install): array
     if (!typephp_is_windows()) {
         $phpConfig = $install->path . '/bin/php-config';
         if (is_file($phpConfig)) {
-            $configure = trim((string)shell_exec(
+            $configure = trim(typephp_shell_exec(
                 escapeshellarg($phpConfig) . ' --configure-options 2>/dev/null'
             ));
         }
@@ -113,12 +120,7 @@ function typephp_action_extension_toggle(PhpInstallation $install, array $payloa
     if (!$changed) {
         return ['ok' => false, 'error' => 'failed to update ' . $iniFile];
     }
-    $extensions = std::vector<PhpExtension>();
-    typephp_scan_extensions($install, $extensions);
-    $items = [];
-    foreach ($extensions as $ext) {
-        $items[] = $ext->toPayload();
-    }
+    $items = typephp_extension_items($install);
     typephp_cache_clear_dynamic();
     return [
         'ok' => true,
@@ -138,7 +140,8 @@ function typephp_action_php_ini_set(PhpInstallation $install, array $payload): a
     $key = isset($payload['key']) ? (string)$payload['key'] : '';
     $value = isset($payload['value']) ? (string)$payload['value'] : '';
     $allowed = false;
-    foreach (typephp_scan_ini_files($install) as $file) {
+    $files = typephp_scan_ini_files($install);
+    foreach ($files as $file) {
         if ($file === $iniFile) {
             $allowed = true;
             break;
@@ -147,12 +150,7 @@ function typephp_action_php_ini_set(PhpInstallation $install, array $payload): a
     if (!$allowed || !typephp_set_php_ini_directive($iniFile, $key, $value)) {
         return ['ok' => false, 'error' => 'invalid ini file, key or value'];
     }
-    $entries = std::vector<PhpIniEntry>();
-    typephp_scan_php_ini($install, $entries);
-    $items = [];
-    foreach ($entries as $entry) {
-        $items[] = $entry->toPayload();
-    }
+    $items = typephp_config_items($files);
     typephp_cache_clear_dynamic();
     return [
         'ok' => true,
@@ -175,8 +173,7 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
     if (count($cached) > 0) {
         return $cached;
     }
-    $extensions = std::vector<PhpExtension>();
-    typephp_scan_extensions($install, $extensions);
+    $extensions = typephp_scan_extensions($install);
     $found = false;
     foreach ($extensions as $ext) {
         if ($ext->name === $name) {
@@ -188,7 +185,7 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
         return ['ok' => false, 'error' => 'extension not found: ' . $name];
     }
     $redir = typephp_is_windows() ? '2>NUL' : '2>/dev/null';
-    $raw = trim((string)shell_exec(
+    $raw = trim(typephp_shell_exec(
         escapeshellarg($install->phpBinary) . ' --ri ' . escapeshellarg($name) . ' ' . $redir
     ));
     $details = [];
@@ -222,11 +219,13 @@ function typephp_action_extension_detail(PhpInstallation $install, array $payloa
 }
 
 /** Start or stop the php-fpm master belonging to one PHP installation. */
-function typephp_action_fpm_control(PhpInstallation $install, bool $start): array
+function typephp_action_fpm_control(PhpInstallation $install, bool $start, int $expectedPid = 0): array
 {
-    $masters = std::map<string, int>();
-    typephp_scan_fpm_processes($masters);
-    $status = typephp_probe_fpm($install, $masters, true);
+    $masters = typephp_scan_fpm_processes();
+    $status = typephp_probe_fpm($install, $masters, false);
+    if ($status->ambiguous) {
+        return ['ok' => false, 'error' => 'multiple PHP-FPM masters match the selected configuration'];
+    }
     $output = '';
     if ($start) {
         if ($status->running) {
@@ -244,7 +243,7 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start): arra
             ];
         }
         $cmd = escapeshellarg($status->fpmBinary) . ' -y ' . escapeshellarg($status->confPath) . ' -D 2>&1';
-        $output = trim((string)shell_exec($cmd));
+        $output = trim(typephp_shell_exec($cmd));
     } else {
         if (!$status->running || $status->masterPid <= 0) {
             return [
@@ -253,14 +252,24 @@ function typephp_action_fpm_control(PhpInstallation $install, bool $start): arra
                 'status' => $status->toPayload(),
             ];
         }
-        $output = trim((string)shell_exec(
+        if ($expectedPid !== 0 && $expectedPid !== $status->masterPid) {
+            return ['ok' => false, 'error' => 'PHP-FPM master changed, refresh before stopping'];
+        }
+        // Re-read immediately before signalling. Never follow a replacement master.
+        clearstatcache(true);
+        $current = typephp_probe_fpm($install, typephp_scan_fpm_processes(), false);
+        if (!typephp_fpm_same_master($status, $current)
+            || (!typephp_is_windows() && !typephp_is_macos()
+                && !typephp_fpm_same_file('/proc/' . $status->masterPid . '/exe', $status->fpmBinary))) {
+            return ['ok' => false, 'error' => 'PHP-FPM master changed or could not be verified'];
+        }
+        $output = trim(typephp_shell_exec(
             typephp_is_windows()
                 ? 'taskkill /PID ' . $status->masterPid . ' /T /F 2>&1'
                 : 'kill -TERM ' . $status->masterPid . ' 2>&1'
         ));
     }
-    $after = std::map<string, int>();
-    typephp_scan_fpm_processes($after);
+    $after = typephp_scan_fpm_processes();
     $updated = typephp_probe_fpm($install, $after, true);
     typephp_cache_clear_dynamic();
     return [
@@ -278,7 +287,8 @@ function typephp_action_fpm_config_set(PhpInstallation $install, array $payload)
     $key = isset($payload['key']) ? (string)$payload['key'] : '';
     $value = isset($payload['value']) ? (string)$payload['value'] : '';
     $allowed = false;
-    foreach (typephp_fpm_config_files($install) as $candidate) {
+    $files = typephp_fpm_config_files($install, typephp_probe_fpm($install, [], false));
+    foreach ($files as $candidate) {
         if ((string)$candidate === $file) {
             $allowed = true;
             break;
@@ -287,12 +297,7 @@ function typephp_action_fpm_config_set(PhpInstallation $install, array $payload)
     if (!$allowed || !typephp_set_fpm_directive($file, $key, $value)) {
         return ['ok' => false, 'error' => 'invalid FPM config file, key or value'];
     }
-    $entries = std::vector<FpmConfigEntry>();
-    typephp_scan_fpm_config($install, $entries);
-    $items = [];
-    foreach ($entries as $entry) {
-        $items[] = $entry->toPayload();
-    }
+    $items = typephp_config_items($files);
     typephp_cache_clear_dynamic();
     return [
         'ok' => true,

@@ -25,7 +25,7 @@ function typephp_brew_outdated(): array
     if ($bin === '') {
         return [];
     }
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
     );
     return typephp_parse_brew_outdated($out);
@@ -56,7 +56,7 @@ function typephp_brew_installed(): array
     if ($bin === '') {
         return ['binary' => '', 'total' => 0, 'packages' => []];
     }
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
     );
     return typephp_parse_brew_installed($out, $bin);
@@ -126,7 +126,7 @@ function typephp_parse_apt_upgradable(string $out): array
 /** Parse `apt list --upgradable` command output. */
 function typephp_apt_upgradable(): array
 {
-    $out = (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'));
+    $out = typephp_shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'));
     return typephp_parse_apt_upgradable($out);
 }
 
@@ -220,8 +220,8 @@ function typephp_build_apt_result(string $installedOut, string $upgradableOut, s
             'upgradable' => typephp_parse_brew_outdated($upgradableOut),
         ];
     }
-    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
-    $dpkg = trim((string)shell_exec('command -v dpkg 2>/dev/null'));
+    $apt = typephp_cmd_available('apt-get');
+    $dpkg = typephp_cmd_available('dpkg');
     $installed = $dpkg !== '' ? typephp_parse_dpkg_installed($installedOut) : ['total' => 0, 'packages' => []];
     $upgradable = $apt !== '' ? typephp_parse_apt_upgradable($upgradableOut) : [];
     return [
@@ -246,8 +246,8 @@ function typephp_cmd_apt(array $payload): array
         $installedOut = (string)preg_replace('/\r/', '', typephp_ps_run(typephp_win_installed_ps()));
         $upgradableOut = '';
         if ($bin !== '') {
-            $upgradableOut = trim((string)shell_exec(
-                escapeshellarg($bin) . ' upgrade --accept-source-agreements 2>&1'
+            $upgradableOut = trim(typephp_shell_exec(
+                typephp_timeout_cmd('20s', escapeshellarg($bin) . ' upgrade --accept-source-agreements 2>&1')
             ));
         }
         $result = typephp_build_apt_result($installedOut, $upgradableOut, $bin);
@@ -259,10 +259,10 @@ function typephp_cmd_apt(array $payload): array
         $installedOut = '';
         $upgradableOut = '';
         if ($bin !== '') {
-            $installedOut = (string)shell_exec(
+            $installedOut = typephp_inventory_output(
                 typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($bin) . ' list --formula --versions 2>/dev/null')
             );
-            $upgradableOut = (string)shell_exec(
+            $upgradableOut = typephp_inventory_output(
                 typephp_timeout_cmd('20s', typephp_brew_env() . escapeshellarg($bin) . ' outdated --formula 2>/dev/null')
             );
         }
@@ -270,13 +270,14 @@ function typephp_cmd_apt(array $payload): array
         typephp_cache_set('apt', $result);
         return $result;
     }
-    $dpkg = trim((string)shell_exec('command -v dpkg 2>/dev/null'));
-    $apt = trim((string)shell_exec('command -v apt-get 2>/dev/null'));
+    $dpkg = trim(typephp_shell_exec('command -v dpkg 2>/dev/null'));
+    $apt = trim(typephp_shell_exec('command -v apt-get 2>/dev/null'));
     $installedOut = $dpkg !== ''
-        ? (string)shell_exec(typephp_timeout_cmd('15s', escapeshellarg($dpkg) . ' -l 2>/dev/null'))
+        ? typephp_inventory_output(typephp_timeout_cmd('15s', escapeshellarg($dpkg) . ' -l 2>/dev/null'))
         : '';
+    typephp_job_checkpoint(55);
     $upgradableOut = $apt !== ''
-        ? (string)shell_exec(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'))
+        ? typephp_inventory_output(typephp_timeout_cmd('20s', 'apt list --upgradable 2>&1'))
         : '';
     $result = typephp_build_apt_result($installedOut, $upgradableOut, $dpkg);
     typephp_cache_set('apt', $result);
@@ -309,7 +310,7 @@ function typephp_apt_mutate(array $payload, string $kind): array
             $verb = $kind === 'remove' ? 'uninstall' : 'install';
             $cmd = escapeshellarg($brew) . ' ' . $verb . ' --formula ' . escapeshellarg($pkg);
         }
-        $out = (string)shell_exec(
+        $out = typephp_shell_exec(
             typephp_timeout_cmd('300s', typephp_brew_env() . $cmd . ' 2>&1; echo __APT_EXIT:$?')
         );
         $pos = strpos($out, '__APT_EXIT:');
@@ -342,7 +343,7 @@ function typephp_apt_mutate(array $payload, string $kind): array
             $cmd .= $verb . ' --id ' . escapeshellarg($pkg)
                 . ' --accept-source-agreements --accept-package-agreements';
         }
-        $out = trim((string)shell_exec($cmd . ' 2>&1'));
+        $out = trim(typephp_shell_exec($cmd . ' 2>&1'));
         $ok = strpos(strtolower($out), 'failed') === false
             && strpos(strtolower($out), 'error') === false;
         if ($ok) {
@@ -366,7 +367,7 @@ function typephp_apt_mutate(array $payload, string $kind): array
         $verb = $kind === 'remove' ? 'remove' : 'install';
         $cmd = $prefix . ' -y ' . $verb . ' -- ' . escapeshellarg($pkg);
     }
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd((string)$timeout . 's', $cmd . ' 2>&1; echo __APT_EXIT:$?')
     );
     $pos = strpos($out, '__APT_EXIT:');
@@ -397,7 +398,7 @@ function typephp_apt_search(array $payload): array
         if ($winget === '') {
             return ['ok' => false, 'error' => 'winget not found', 'items' => []];
         }
-        $out = trim((string)shell_exec(
+        $out = trim(typephp_shell_exec(
             escapeshellarg($winget) . ' search ' . escapeshellarg($q)
                 . ' --accept-source-agreements 2>&1'
         ));
@@ -423,7 +424,7 @@ function typephp_apt_search(array $payload): array
         if ($brew === '') {
             return ['ok' => false, 'error' => 'brew not found', 'items' => []];
         }
-        $out = (string)shell_exec(
+        $out = typephp_shell_exec(
             typephp_timeout_cmd('15s', typephp_brew_env() . escapeshellarg($brew) . ' search --formula ' . escapeshellarg($q) . ' 2>&1')
         );
         $items = [];
@@ -440,11 +441,11 @@ function typephp_apt_search(array $payload): array
         }
         return ['ok' => true, 'q' => $q, 'items' => $items];
     }
-    $bin = trim((string)shell_exec('command -v apt-cache 2>/dev/null'));
+    $bin = trim(typephp_shell_exec('command -v apt-cache 2>/dev/null'));
     if ($bin === '') {
         return ['ok' => false, 'error' => 'apt-cache not found', 'items' => []];
     }
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd('15s', escapeshellarg($bin) . ' search --names-only ' . escapeshellarg($q) . ' 2>&1')
     );
     $items = [];

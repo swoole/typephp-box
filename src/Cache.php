@@ -27,13 +27,19 @@ function typephp_cache_clear_dynamic(): void
             continue;
         }
         if (is_file($file)) {
-            unlink($file);
+            @unlink($file);
         }
     }
 }
 
 function typephp_cache_get(string $key, int $ttl): array
 {
+    if (typephp_is_selftest() && $ttl >= 0) {
+        $fixture = typephp_selftest_cache($key);
+        if (count($fixture) > 0) {
+            return $fixture;
+        }
+    }
     if ($ttl < 0) {
         return [];
     }
@@ -41,7 +47,7 @@ function typephp_cache_get(string $key, int $ttl): array
     if (!is_file($file)) {
         return [];
     }
-    $cached = json_decode((string)file_get_contents($file), true);
+    $cached = json_decode((string)@file_get_contents($file), true);
     if (!is_array($cached) || !isset($cached['t']) || !isset($cached['data'])
         || !is_array($cached['data'])) {
         return [];
@@ -55,19 +61,25 @@ function typephp_cache_get(string $key, int $ttl): array
 
 function typephp_cache_set(string $key, array $data): void
 {
-    $dir = typephp_home_dir() . '/.typephp/flyenv-cache';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-    if (!is_dir($dir)) {
-        return;
-    }
-    $file = typephp_cache_file($key);
-    $tmp = $file . '.tmp';
+    typephp_job_checkpoint();
     $payload = ['t' => time(), 'data' => typephp_json_clean($data)];
-    if (file_put_contents($tmp, (string)json_encode($payload), LOCK_EX) !== false) {
-        rename($tmp, $file);
+    typephp_write_json(typephp_cache_file($key), $payload);
+}
+
+/** Each writer owns its temporary file, including simultaneous threads in one PID. */
+function typephp_write_json(string $file, array $data): bool
+{
+    $dir = dirname($file);
+    if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) return false;
+    $encoded = (string)json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === '') return false;
+    $tmp = (string)@tempnam($dir, 'flyenv-');
+    if ($tmp === '') return false;
+    if (@file_put_contents($tmp, $encoded, LOCK_EX) === strlen($encoded) && @rename($tmp, $file)) {
+        return true;
     }
+    @unlink($tmp);
+    return false;
 }
 
 function typephp_cache_force(array $payload): bool
@@ -75,81 +87,11 @@ function typephp_cache_force(array $payload): bool
     return isset($payload['refresh']) && $payload['refresh'] === true;
 }
 
-/** Warm static caches in a detached child so the overview opens quickly. */
-function typephp_preload_cache(): void
-{
-    if (count(typephp_cache_get('languages', 86400)) === 0) {
-        typephp_cmd_languages();
-    }
-    if (count(typephp_cache_get('system_static', 3600)) === 0) {
-        typephp_cmd_system_info();
-    }
-    if (count(typephp_cache_get('php_list', 300)) === 0) {
-        typephp_cmd_php_list();
-    }
-    if (count(typephp_cache_get('nginx_status', 30)) === 0) {
-        typephp_cmd_nginx_status([]);
-    }
-}
-
-/** Locate the running AOT executable for detached warmup children. */
-function typephp_self_exe(): string
-{
-    $arg0 = isset($_SERVER['argv'][0]) ? (string)$_SERVER['argv'][0] : '';
-    if ($arg0 === '') {
-        return '';
-    }
-    if (typephp_is_absolute_path($arg0) && is_file($arg0)) {
-        return $arg0;
-    }
-    // AOT argv[0] is often relative to the working directory (./typephp_flyenv).
-    $cwd = (string)getcwd();
-    if ($cwd !== '') {
-        $resolved = rtrim($cwd, '/\\') . '/' . $arg0;
-        if (is_file($resolved)) {
-            return $resolved;
-        }
-    }
-    $name = basename($arg0);
-    if (typephp_is_windows()) {
-        $name = str_replace(['.exe', '.EXE'], '', $name);
-    }
-    if ($name !== '') {
-        return typephp_cmd_available($name);
-    }
-    return '';
-}
-
-/** Start the detached static-cache warmup once; returns immediately. */
+/* No detached process or persistent flag. Live jobs are owned by this window. */
 function typephp_warmup_start(): array
 {
-    if (count(typephp_cache_get('languages', 86400)) > 0
-        && count(typephp_cache_get('system_static', 3600)) > 0
-        && count(typephp_cache_get('php_list', 300)) > 0) {
-        return ['ok' => true, 'cached' => true];
-    }
-    $exe = typephp_self_exe();
-    if ($exe === '') {
-        return ['ok' => false, 'error' => 'cannot locate executable'];
-    }
-    $marker = typephp_home_dir() . '/.typephp/flyenv-warmup.flag';
-    if (is_file($marker)) {
-        return ['ok' => true, 'started' => true];
-    }
-    $dir = typephp_home_dir() . '/.typephp';
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-    if (!is_dir($dir)) {
-        return ['ok' => false, 'error' => 'cannot create state directory'];
-    }
-    file_put_contents($marker, (string)time(), LOCK_EX);
-    if (typephp_is_windows()) {
-        $script = '$env:TYPEPHP_FLYENV_WARMUP="1"; Start-Process -FilePath '
-            . typephp_ps_quote($exe) . ' -WindowStyle Hidden';
-    } else {
-        $script = 'TYPEPHP_FLYENV_WARMUP=1 ' . escapeshellarg($exe) . ' >/dev/null 2>&1';
-    }
-    typephp_async_spawn($script);
-    return ['ok' => true, 'started' => true];
+    $job = typephp_async_job_start(['kind' => 'warmup']);
+    $job['ok'] = $job['state'] !== 'failed';
+    $job['started'] = $job['ok'];
+    return $job;
 }

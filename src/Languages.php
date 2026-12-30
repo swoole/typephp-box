@@ -3,7 +3,7 @@
 /** First non-empty line of a fixed probe command. */
 function typephp_probe_first_line(string $command): string
 {
-    $out = trim((string)shell_exec($command));
+    $out = trim(typephp_shell_exec($command));
     $out = preg_replace('/\x1b\[[0-9;]*m/', '', $out);
     if ($out === '') {
         return '';
@@ -54,7 +54,7 @@ function typephp_probe_bin_map(array $names): array
         if (typephp_is_macos()) {
             $loop = 'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; ' . $loop;
         }
-        $out = (string)shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
+        $out = typephp_shell_exec(typephp_timeout_cmd('10s', '/bin/sh -c ' . escapeshellarg($loop)));
     }
     $found = [];
     foreach (explode("\n", $out) as $line) {
@@ -93,7 +93,7 @@ function typephp_probe_version(string $binPath, string $template): string
 {
     $cmd = typephp_version_cmd_for($binPath, $template);
     if (typephp_is_windows()) {
-        return typephp_probe_first_line(typephp_ps_run($cmd));
+        return typephp_ps_first_line($cmd);
     }
     return typephp_probe_first_line(typephp_timeout_cmd('3s', $cmd));
 }
@@ -129,7 +129,7 @@ function typephp_probe_versions_batch(array $probes): array
                 . $suffix . ' | head -n 3';
         }
         $script = '/bin/sh -c ' . escapeshellarg(implode('; ', $lines));
-        $out = (string)shell_exec(typephp_timeout_cmd('20s', $script));
+        $out = typephp_shell_exec(typephp_timeout_cmd('20s', $script));
     }
     $versions = [];
     $key = '';
@@ -253,9 +253,9 @@ function typephp_language_catalog(): array
 }
 
 /** Detect installed language runtimes and expose only those actually found. */
-function typephp_cmd_languages(): array
+function typephp_cmd_languages(array $payload = []): array
 {
-    $cached = typephp_cache_get('languages', 86400);
+    $cached = typephp_cache_get('languages', typephp_cache_force($payload) ? -1 : 86400);
     if (count($cached) > 0) {
         return $cached;
     }

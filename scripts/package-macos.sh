@@ -12,7 +12,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TPC="${TPC:-$ROOT/../compiler/bin/tpc.php}"
 BUILD_DIR="${BUILD_DIR:-$ROOT/.build/macos}"
 OUT="${1:-$ROOT/dist/TypePHP FlyEnv.app}"
-BIN="$OUT/Contents/MacOS/typephp-flyenv"
+BIN="$BUILD_DIR/typephp-flyenv"
+if [ -e "$OUT" ]; then
+    echo "输出目录已存在，请指定新的 .app 路径 $OUT" >&2
+    exit 1
+fi
+python3 -B "$ROOT/scripts/package.py" --check
 
 # 编译器需要带 libphp.dylib/libphp.a 的宿主 PHP；Homebrew 的 php 通常不带嵌入库。
 if [ -z "${PHP_BIN:-}" ]; then
@@ -50,62 +55,28 @@ if [ -n "${PHP_VERSION:-}" ]; then
     PHP_VERSION_ARGS=(--php-version "$PHP_VERSION")
 fi
 
-mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources" "$OUT/Contents/Frameworks" "$BUILD_DIR"
+mkdir -p "$BUILD_DIR"
+jobs=1
+if [ "${TYPEPHP_DEDICATED_CI:-0}" = 1 ]; then
+    jobs="$(sysctl -n hw.logicalcpu)"
+fi
+export PHP_COMPILER_JOBS="$jobs" CMAKE_BUILD_PARALLEL_LEVEL="$jobs" CARGO_BUILD_JOBS="$jobs"
+export MAKEFLAGS="-j$jobs" MFLAGS="-j$jobs"
+unset GNUMAKEFLAGS NINJAFLAGS
 
-echo "使用 PHP: $PHP_BIN ${PHP_VERSION_ARGS[*]}"
-"$PHP_BIN" -n "$TPC" "$ROOT/project.macos.yml" --job 1 --no-color \
+echo "使用 PHP $PHP_BIN"
+"$PHP_BIN" -n "$TPC" "$ROOT/project.macos.yml" --job "$jobs" --no-color \
     "${PHP_VERSION_ARGS[@]}" --build-dir "$BUILD_DIR" -o "$BIN"
 
-cat > "$OUT/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
-    <key>CFBundleDisplayName</key>
-    <string>TypePHP FlyEnv</string>
-    <key>CFBundleExecutable</key>
-    <string>typephp-flyenv</string>
-    <key>CFBundleIdentifier</key>
-    <string>com.typephp.flyenv</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>TypePHP FlyEnv</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleVersion</key>
-    <string>0.1.0</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>11.0</string>
-    <key>NSHighResolutionCapable</key>
-    <true/>
-    <key>NSPrincipalClass</key>
-    <string>NSApplication</string>
-</dict>
-</plist>
-PLIST
-
-# 把非系统 dylib 复制进 bundle，避免依赖构建机的绝对路径
-install_name_tool -add_rpath '@executable_path/../Frameworks' "$BIN" 2>/dev/null || true
-while IFS= read -r dep; do
-    case "$dep" in
-        /usr/lib/*|/System/Library/*|@rpath/*|@executable_path/*|"") continue ;;
-    esac
-    if [ -f "$dep" ]; then
-        lib="$(basename "$dep")"
-        cp -f "$dep" "$OUT/Contents/Frameworks/$lib"
-        install_name_tool -change "$dep" "@rpath/$lib" "$BIN"
-    fi
-done < <(otool -L "$BIN" | awk 'NR > 1 {print $1}')
-
-# Apple Silicon 要求可执行代码至少带 ad-hoc 签名
-if command -v codesign >/dev/null 2>&1; then
-    codesign --force --deep --sign - "$OUT"
+args=(--binary "$BIN" --app "$OUT" --runtime-dir "$(dirname "$PHP_BIN")/../lib")
+if [ -n "${PHPX_HOME:-}" ]; then
+    args+=(--runtime-dir "$PHPX_HOME/lib")
 fi
-
-echo "已生成: $OUT"
-echo "启动: open \"$OUT\""
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    args+=(--identity "$CODESIGN_IDENTITY")
+fi
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+    args+=(--notary-profile "$NOTARY_PROFILE")
+fi
+python3 -B "$ROOT/scripts/package.py" "${args[@]}"
+echo "启动命令为 open \"$OUT\""

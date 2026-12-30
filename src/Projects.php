@@ -18,17 +18,8 @@ function typephp_projects_load(): array
 
 function typephp_projects_save(array $projects): bool
 {
-    $file = typephp_projects_path();
-    $dir = dirname($file);
-    if (!is_dir($dir)) {
-        mkdir($dir, 0755, true);
-    }
-    $json = (string)json_encode(array_values($projects), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    if (file_put_contents($file, $json, LOCK_EX) === false) {
-        return false;
-    }
-    @chmod($file, 0600);
-    return true;
+    typephp_job_checkpoint();
+    return typephp_write_json(typephp_projects_path(), array_values($projects));
 }
 
 function typephp_project_valid_dir(string $dir): bool
@@ -196,8 +187,8 @@ function typephp_project_scan_extensions(string $dir): array
         $ps = "Get-ChildItem -LiteralPath '" . $literal
             . "' -Depth 3 -File -ErrorAction SilentlyContinue | "
             . "Where-Object { \$_.FullName -notmatch '" . $skip . "' } | "
-            . "Select-Object -First 2500 -ExpandProperty Extension";
-        $out = (string)shell_exec(typephp_timeout_cmd('8s', typephp_win_cmd($ps)));
+            . "Select-Object -First 2501 -ExpandProperty Name";
+        $out = typephp_ps_run($ps);
     } else {
         $bin = typephp_cmd_available('find');
         if ($bin === '') {
@@ -212,7 +203,7 @@ function typephp_project_scan_extensions(string $dir): array
             $cmd .= ' -not -path ' . escapeshellarg($pattern);
         }
         $cmd .= ' -print 2>/dev/null';
-        $out = (string)shell_exec(typephp_timeout_cmd('8s', $cmd));
+        $out = typephp_shell_exec(typephp_timeout_cmd('8s', $cmd));
     }
     foreach (explode("\n", $out) as $line) {
         $path = trim((string)$line);
@@ -771,6 +762,7 @@ function typephp_cmd_projects(array $payload, string $action): array
         }
         if (isset($payload['refresh']) && $payload['refresh'] === true) {
             for ($i = 0; $i < count($projects); $i++) {
+                typephp_job_checkpoint(10 + (int)(80 * $i / count($projects)));
                 $oldPath = isset($projects[$i]['path']) ? (string)$projects[$i]['path'] : '';
                 $oldName = isset($projects[$i]['name']) ? (string)$projects[$i]['name'] : '';
                 $analysis = typephp_project_analyze($oldPath);
@@ -782,7 +774,9 @@ function typephp_cmd_projects(array $payload, string $action): array
                     }
                 }
             }
-            typephp_projects_save($projects);
+            if (!typephp_projects_save($projects)) {
+                return ['ok' => false, 'error' => 'cannot save projects'];
+            }
         }
         return ['ok' => true, 'projects' => $projects];
     }
@@ -845,7 +839,9 @@ function typephp_cmd_projects(array $payload, string $action): array
             $analysis['name'] = $oldName;
         }
         $projects[$found] = $analysis;
-        typephp_projects_save($projects);
+        if (!typephp_projects_save($projects)) {
+            return ['ok' => false, 'error' => 'cannot save projects'];
+        }
         return ['ok' => true, 'project' => $analysis, 'projects' => $projects];
     }
     return ['ok' => false, 'error' => 'unknown project action'];
@@ -933,6 +929,6 @@ function typephp_project_open_tool(array $payload): array
     if ($cmd === '') {
         return ['ok' => false, 'error' => 'launcher not found for ' . $target];
     }
-    typephp_async_spawn($cmd);
+    typephp_open_external_tool($cmd);
     return ['ok' => true, 'target' => $target, 'path' => $path, 'launched' => true];
 }

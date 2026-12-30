@@ -1,0 +1,6 @@
+{
+  "id": "com.typephp.flyenv",
+  "name": "TypePHP FlyEnv",
+  "executable": "typephp-flyenv",
+  "version": "0.1.0"
+}

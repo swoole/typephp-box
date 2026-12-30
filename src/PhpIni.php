@@ -1,7 +1,7 @@
 <?php
 
 #[Native]
-final class PhpIniEntry
+final class IniDirective
 {
     public string $key = '';
     public string $value = '';
@@ -46,11 +46,12 @@ function typephp_parse_ini_line(string $line, string &$key, string &$value, bool
     return $key !== '';
 }
 
-/** Collect effective php.ini directives for one installation (last definition wins). */
-function typephp_scan_php_ini(PhpInstallation $install, std::vector<PhpIniEntry> $out): void
+/** One file snapshot per request. Later definitions replace earlier ones for both PHP and FPM. */
+function typephp_config_items(std::vector<string> $files): array
 {
-    $entries = std::map<string, PhpIniEntry>();
-    foreach (typephp_scan_ini_files($install) as $iniFile) {
+    $entries = std::map<string, IniDirective>();
+    foreach ($files as $iniFile) {
+        typephp_job_checkpoint();
         $lines = explode("\n", (string)file_get_contents($iniFile));
         $lineNo = 0;
         foreach ($lines as $raw) {
@@ -61,7 +62,7 @@ function typephp_scan_php_ini(PhpInstallation $install, std::vector<PhpIniEntry>
             if (!typephp_parse_ini_line((string)$raw, $key, $value, $active)) {
                 continue;
             }
-            $entry = new PhpIniEntry();
+            $entry = new IniDirective();
             $entry->key = $key;
             $entry->value = $value;
             $entry->active = $active;
@@ -70,9 +71,11 @@ function typephp_scan_php_ini(PhpInstallation $install, std::vector<PhpIniEntry>
             $entries[$key] = $entry;
         }
     }
+    $items = [];
     foreach ($entries as $entry) {
-        $out[] = $entry;
+        $items[] = $entry->toPayload();
     }
+    return $items;
 }
 
 /** Validate a directive key before writing it to an ini file. */

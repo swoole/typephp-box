@@ -10,6 +10,7 @@ final class FpmStatus
     public string $confPath = '';
     public string $poolConfPath = '';
     public bool $running = false;
+    public bool $ambiguous = false;
     public int $masterPid = 0;
     public string $masterCmd = '';
     public string $configTest = '';
@@ -24,6 +25,7 @@ final class FpmStatus
             'conf_path' => $this->confPath,
             'pool_conf_path' => $this->poolConfPath,
             'running' => $this->running,
+            'ambiguous' => $this->ambiguous,
             'master_pid' => $this->masterPid,
             'master_cmd' => $this->masterCmd,
             'config_test' => $this->configTest,
@@ -31,60 +33,107 @@ final class FpmStatus
     }
 }
 
-function typephp_scan_fpm_processes(std::map<string, int> $masters): void
+/** Keep duplicate command lines separate. Two masters can overlap during reload. */
+function typephp_scan_fpm_processes(): array
 {
-    if (typephp_is_windows()) {
-        foreach (typephp_win_process_map('php-fpm%') as $cmd => $pid) {
-            $masters[(string)$cmd] = $pid;
-        }
-        return;
+    $masters = [];
+    if (typephp_is_selftest()) {
+        return $masters;
     }
-    if (typephp_is_macos()) {
-        $lines = explode("\n", (string)shell_exec('ps -axo pid=,command= 2>/dev/null'));
-        foreach ($lines as $line) {
-            $fields = typephp_split_fields($line);
-            if (count($fields) < 3 || preg_match('/^[0-9]+$/D', $fields[0]) !== 1) {
-                continue;
-            }
-            $cmd = typephp_fields_tail($fields, 1);
-            if (strpos($cmd, 'php-fpm: master process') !== false) {
-                $masters[$cmd] = (int)$fields[0];
+    if (typephp_is_windows() || typephp_is_macos()) {
+        $raw = typephp_is_windows()
+            ? typephp_ps_run('Get-CimInstance Win32_Process -Filter "Name = \'php-fpm.exe\'" | '
+                . 'ForEach-Object { $_.ProcessId.ToString() + [char]9 + $_.CommandLine }')
+            : typephp_shell_exec('ps -axww -o pid=,command= 2>/dev/null');
+        foreach (explode("\n", $raw) as $line) {
+            $parts = preg_split('/\s+/', trim((string)$line), 2);
+            if (is_array($parts) && count($parts) === 2 && (int)$parts[0] > 1
+                && (typephp_is_windows() || strpos($parts[1], 'php-fpm: master process (') === 0)) {
+                $masters[(int)$parts[0]] = $parts[1];
             }
         }
-        return;
+        return $masters;
     }
     $dirs = glob('/proc/[0-9]*');
-    if (!is_array($dirs)) {
-        return;
-    }
-    foreach ($dirs as $dir) {
-        $cmdFile = $dir . '/cmdline';
-        if (!is_readable($cmdFile)) {
-            continue;
+    if (is_array($dirs)) {
+        foreach ($dirs as $dir) {
+            $file = $dir . '/cmdline';
+            if (!is_readable($file)) {
+                continue;
+            }
+            $cmd = trim(str_replace("\0", ' ', (string)@file_get_contents($file)));
+            if (strpos($cmd, 'php-fpm: master process (') === 0) {
+                $masters[(int)basename($dir)] = $cmd;
+            }
         }
-        $cmd = trim(str_replace("\0", ' ', (string)file_get_contents($cmdFile)));
-        if (strpos($cmd, 'php-fpm: master process') !== false) {
-            $masters[$cmd] = (int)basename($dir);
+    }
+    return $masters;
+}
+
+/** Resolve symlinks, but never match two missing files or a path prefix. */
+function typephp_fpm_same_file(string $left, string $right): bool
+{
+    if ($left === '' || $right === '') {
+        return false;
+    }
+    $a = (string)realpath($left);
+    $b = (string)realpath($right);
+    if ($a === '' || $b === '') {
+        return false;
+    }
+    return typephp_is_windows() ? strcasecmp($a, $b) === 0 : $a === $b;
+}
+
+function typephp_fpm_matches(string $cmd, string $conf, string $binary): bool
+{
+    if ($conf === '') {
+        return false;
+    }
+    if (typephp_is_windows()) {
+        $parts = [];
+        if (preg_match('/^("[^"]+"|\S+)\s+(?:.*\s)?(?:-y\s+|--fpm-config[= ])("[^"]+"|\S+)(?:\s|$)/i', $cmd, $parts) !== 1) {
+            return false;
+        }
+        return typephp_fpm_same_file(trim((string)$parts[1], '"'), $binary)
+            && typephp_fpm_same_file(trim((string)$parts[2], '"'), $conf);
+    }
+    $prefix = 'php-fpm: master process (';
+    return strpos($cmd, $prefix) === 0 && substr($cmd, -1) === ')'
+        && typephp_fpm_same_file(substr($cmd, strlen($prefix), -1), $conf);
+}
+
+function typephp_fpm_same_master(FpmStatus $before, FpmStatus $now): bool
+{
+    return $before->running && $now->running && !$before->ambiguous && !$now->ambiguous
+        && $before->masterPid > 1 && $before->masterPid === $now->masterPid
+        && $before->masterCmd === $now->masterCmd && $before->confPath === $now->confPath
+        && $before->fpmBinary !== '' && $before->fpmBinary === $now->fpmBinary;
+}
+
+/** The dashboard only needs the binary path, not a process snapshot. */
+function typephp_fpm_binary(PhpInstallation $install): string
+{
+    $binCandidates = typephp_is_windows()
+        ? [$install->path . '/php-fpm.exe', $install->path . '/bin/php-fpm.exe']
+        : [$install->path . '/sbin/php-fpm', $install->path . '/bin/php-fpm'];
+    foreach ($binCandidates as $bin) {
+        if (is_file($bin)) {
+            return $bin;
         }
     }
+    return '';
 }
 
 function typephp_probe_fpm(
     PhpInstallation $install,
-    std::map<string, int> $masters,
+    array $masters,
     bool $withDetails
 ): FpmStatus {
     $status = new FpmStatus();
     $status->install = $install->name;
     $status->version = $install->version;
 
-    $binCandidates = [$install->path . '/sbin/php-fpm', $install->path . '/bin/php-fpm'];
-    foreach ($binCandidates as $bin) {
-        if (is_file($bin)) {
-            $status->fpmBinary = $bin;
-            break;
-        }
-    }
+    $status->fpmBinary = typephp_fpm_binary($install);
     $confCandidates = [$install->path . '/etc/php-fpm.conf', $install->path . '/lib/php-fpm.conf'];
     foreach ($confCandidates as $conf) {
         if (is_file($conf)) {
@@ -97,17 +146,23 @@ function typephp_probe_fpm(
         $status->poolConfPath = $poolConf;
     }
 
-    foreach ($masters as $cmd => $pid) {
-        if (strpos((string)$cmd, $install->path) !== false) {
-            $status->running = true;
-            $status->masterPid = $pid;
-            $status->masterCmd = (string)$cmd;
+    foreach ($masters as $pid => $cmd) {
+        if ((int)$pid <= 1 || !typephp_fpm_matches((string)$cmd, $status->confPath, $status->fpmBinary)) {
+            continue;
+        }
+        if ($status->running) {
+            $status->ambiguous = true;
+            $status->masterPid = 0;
+            $status->masterCmd = '';
             break;
         }
+        $status->running = true;
+        $status->masterPid = (int)$pid;
+        $status->masterCmd = (string)$cmd;
     }
 
     if ($withDetails && $status->fpmBinary !== '' && $status->confPath !== '') {
-        $test = trim((string)shell_exec(
+        $test = trim(typephp_shell_exec(
             escapeshellarg($status->fpmBinary) . ' -t -y ' . escapeshellarg($status->confPath) . ' 2>&1'
         ));
         $lines = explode("\n", $test);

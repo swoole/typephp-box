@@ -114,8 +114,8 @@ enum ModuleId: string
 #[Native]
 final class AppInfo
 {
-    public string $name = 'TypePHP FlyEnv';
-    public string $version = '0.1.0';
+    public string $name = '';
+    public string $version = '';
     public string $phpVersion = '';
     public string $os = '';
     public string $home = '';

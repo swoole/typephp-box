@@ -64,19 +64,21 @@ function typephp_cmd_docker(array $payload): array
         typephp_cache_set('docker', $result);
         return $result;
     }
-    $version = (string)shell_exec(
+    $version = typephp_inventory_output(
         typephp_timeout_cmd('5s', escapeshellarg($bin) . ' version --format ' . escapeshellarg('{{.Server.Version}}') . ' 2>&1')
     );
+    typephp_job_checkpoint(30);
     $psFormat = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.State}}\t{{.Ports}}';
-    $ps = (string)shell_exec(
+    $ps = typephp_inventory_output(
         typephp_timeout_cmd('10s', escapeshellarg($bin) . ' ps -a --format ' . escapeshellarg($psFormat) . ' 2>&1')
     );
+    typephp_job_checkpoint(65);
     $imagesFormat = '{{.Repository}}\t{{.Tag}}\t{{.ID}}\t{{.Size}}';
-    $images = (string)shell_exec(
+    $images = typephp_inventory_output(
         typephp_timeout_cmd('10s', escapeshellarg($bin) . ' images --format ' . escapeshellarg($imagesFormat) . ' 2>&1')
     );
     $result = typephp_parse_docker_inventory($version, $ps, $images, $bin);
-    typephp_cache_set('docker', $result);
+    if ($result['error'] === '') typephp_cache_set('docker', $result);
     return $result;
 }
 
@@ -91,7 +93,7 @@ function typephp_docker_control(array $payload, string $action): array
     if ($bin === '') {
         return ['ok' => false, 'error' => 'docker not installed'];
     }
-    $out = trim((string)shell_exec(
+    $out = trim(typephp_shell_exec(
         typephp_timeout_cmd('30s', escapeshellarg($bin) . ' ' . $action . ' ' . escapeshellarg($target) . ' 2>&1')
     ));
     $lower = strtolower($out);
@@ -114,7 +116,7 @@ function typephp_docker_run(string $cmd, int $timeout): array
     if (typephp_is_windows()) {
         return typephp_win_run_status($cmd . ' 2>&1');
     }
-    $out = (string)shell_exec(
+    $out = typephp_shell_exec(
         typephp_timeout_cmd((string)$timeout . 's', $cmd . ' 2>&1; echo __TYPEPHP_DOCKER_EXIT:$?')
     );
     $pos = strpos($out, '__TYPEPHP_DOCKER_EXIT:');

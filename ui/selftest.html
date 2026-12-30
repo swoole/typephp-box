@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>FlyEnv selftest</title></head>
+<body>Checking WebView…<script>
+function finish(ok) {
+  const host = window.chrome && window.chrome.webview || window.webkit.messageHandlers.typephp;
+  host.postMessage(ok ? 'selftest:pass' : 'selftest:fail');
+}
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const policies = document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]');
+    const expected = "__EXPECTED_POLICY__";
+    const checkAsset = "__CHECK_ASSET__";
+    if (checkAsset) {
+      const icon = new Image();
+      icon.src = 'typephp://asset/ui/assets/logo.png';
+      await icon.decode();
+    }
+    const api = window.typephp;
+    const invoke = (cmd, payload) => api.invoke(cmd, payload, {timeout: 5000});
+    const slow = await invoke('async_job_start', {kind: 'runtimes'});
+    const settings = await invoke('system_settings', {});
+    const busy = await invoke('async_job_status', {job_id: slow.job_id});
+    if (busy.state !== 'running') throw new Error('blocked IPC');
+    await invoke('async_job_cancel', {job_id: slow.job_id});
+    const completed = new Set();
+    const off = api.on('async_job_done', ev => completed.add(ev.job_id));
+    const job = await invoke('async_job_start', {kind: 'php_list'});
+    let status;
+    for (let i = 0; i < 100; i++) {
+      status = await invoke('async_job_status', {job_id: job.job_id});
+      if (status.state === 'done' && completed.has(job.job_id)) break;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    off();
+    if (!completed.has(job.job_id) || status.state !== 'done') throw new Error('missing thread result');
+    const list = status.result;
+    finish(policies.length === 1 && policies[0].content === expected &&
+      settings.tray_enabled === true && list.items[0].name === 'php-fixture');
+  } catch (e) {
+    finish(false);
+  }
+});
+</script></body></html>

@@ -30,6 +30,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\fetch-webview2-sdk.p
 
 ## 构建
 
+请先确认 [TypePHP 线程运行条件](THREADS.md)。应用使用 ZTS 版 PHP 与 PHPX，部署的 Embed 运行时也必须启用线程后端。
+
 需要 VS 2022 Build Tools（MSVC x64）、CMake 版本的 PHP 8.4 SDK（含 `php8ts.lib` 与
 `php8embed.lib`）、以及本地新版 `phpx`（`phpx.lib` 与 `phpx.dll` 需匹配）。
 
@@ -55,6 +57,10 @@ Windows 按「exe 目录 → PATH」顺序加载 DLL。若 PATH 中存在旧版 
 若改用静态加载器：将 `project.windows.yml` 的 `ld-flags` 指向
 `sdk/windows/WebView2LoaderStatic.lib`，则无需部署 `WebView2Loader.dll`。
 
+## 便携包
+
+使用 [第四期统一打包工具](RELEASE.md) 收集 DLL，核对二进制内嵌的版本并运行无头自检。可选择使用 SignTool 进行代码签名。
+
 ## 自检
 
 SSH / Session 0 无法创建交互式 WebView2 控制器，可用 headless IPC 自检：
@@ -62,13 +68,24 @@ SSH / Session 0 无法创建交互式 WebView2 控制器，可用 headless IPC �
 由于程序是 Windows GUI 子系统（`no-console: true`），直接运行不会把 stdout 显示到终端，
 需重定向捕获输出：
 
+仅在重新构建后执行。旧版本自检可能停止真实 PHP-FPM。
+
 ```powershell
-$env:TYPEPHP_IPC_SELFTEST = '1'
-Start-Process -FilePath .\typephp-flyenv.exe -RedirectStandardOutput .\selftest.out -Wait
-Select-String -Path .\selftest.out -Pattern 'IPC_SELFTEST='
+try {
+    $env:TYPEPHP_IPC_SELFTEST = '1'
+    $proc = Start-Process -FilePath .\typephp-flyenv.exe -RedirectStandardOutput .\selftest.out -Wait -PassThru
+    Get-Content .\selftest.out
+    if ($proc.ExitCode -ne 0 -or !(Select-String -Quiet -Path .\selftest.out -Pattern 'IPC_SELFTEST=ok=54 failed=0 asset=ok') -or
+        !(Select-String -Quiet -Path .\selftest.out -Pattern 'CONTAINER_SELFTEST=ok') -or
+        !(Select-String -Quiet -Path .\selftest.out -Pattern 'THREAD_SELFTEST=ok')) {
+        throw 'FlyEnv IPC selftest failed'
+    }
+} finally {
+    Remove-Item Env:TYPEPHP_IPC_SELFTEST -ErrorAction SilentlyContinue
+}
 ```
 
-预期输出 `IPC_SELFTEST=ok=51 failed=0 asset=ok ...`。自检结束后需关闭遗留的 GUI 进程。
+无头自检使用临时目录和模拟数据，结束后自动退出。交互式桌面可将上面的环境变量替换为 `TYPEPHP_WEBVIEW_SELFTEST`，另检查输出包含 `WEBVIEW_SELFTEST=ok`。
 
 GUI 请在 Windows 桌面直接双击 `typephp-flyenv.exe` 运行。
 

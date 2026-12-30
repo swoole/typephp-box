@@ -3,8 +3,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <filesystem>
-#include <set>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,10 +13,12 @@ using namespace php;
 
 static std::string g_dispatcher;
 static bool g_selftest = false;
+static bool g_selftest_passed = false;
+static std::string g_initial_csp;
 static webview_t *g_webview = NULL;
 static std::string g_event_handler;
-static std::atomic<bool> g_job_watcher_stop{false};
-static std::thread g_job_watcher;
+static std::atomic<bool> g_selftest_watchdog_stop{false};
+static std::thread g_selftest_watchdog;
 
 struct InitialGeometry {
     bool active = false;
@@ -41,7 +41,9 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
     if (w == NULL || g_dispatcher.empty()) {
         return;
     }
-    if (g_selftest && strstr(request_json, "\"cmd\":\"selftest_done\"") != NULL) {
+    if (g_selftest && (strcmp(request_json, "selftest:pass") == 0
+                       || strcmp(request_json, "selftest:fail") == 0)) {
+        g_selftest_passed = strcmp(request_json, "selftest:pass") == 0;
         webview_quit(w);
         return;
     }
@@ -58,8 +60,6 @@ static void typephp_dispatch_message(const char *request_json, void *userdata) {
     if (g_selftest) {
         printf("IPC_RESPONSE=%.*s\n", static_cast<int>(text.length()), text.data());
         fflush(stdout);
-        webview_eval(w, js.c_str());
-        return;
     }
     webview_eval(w, js.c_str());
 }
@@ -69,49 +69,6 @@ static std::string typephp_call_dispatch(const std::string &request) {
                             {String(request.c_str())});
     String text = response.toString();
     return std::string(text.data(), text.length());
-}
-
-/** Headless IPC matrix for CI and Session-0 Windows hosts where WebView2
- *  cannot create an interactive controller. */
-static Int typephp_headless_selftest() {
-    Variant report = call(getFunction(String("typephp_ipc_selftest")), {});
-    String text = report.toString();
-    std::string summary(text.data(), text.length());
-    printf("IPC_SELFTEST=%s\n", summary.c_str());
-    fflush(stdout);
-    size_t pos = summary.find("jobs=");
-    if (pos == std::string::npos) {
-        return 1;
-    }
-    std::string jobs = summary.substr(pos + 5);
-    size_t end = jobs.find(' ');
-    if (end != std::string::npos) {
-        jobs = jobs.substr(0, end);
-    }
-    size_t posId = 0;
-    while (posId <= jobs.size()) {
-        size_t sep = jobs.find(',', posId);
-        std::string id = jobs.substr(posId, sep == std::string::npos
-            ? std::string::npos : sep - posId);
-        if (!id.empty()) {
-            std::string req = "{\"id\":90,\"cmd\":\"async_job_status\",\"payload\":{\"job_id\":\""
-                + id + "\"}}";
-            std::string last;
-            for (int n = 0; n < 200; n++) {
-                last = typephp_call_dispatch(req);
-                if (last.find("\"state\":\"done\"") != std::string::npos
-                    || last.find("\"state\":\"failed\"") != std::string::npos) {
-                    break;
-                }
-                std::this_thread::sleep_for(std::chrono::milliseconds(300));
-            }
-            printf("ASYNC_RESULT=%s\n", last.c_str());
-            fflush(stdout);
-        }
-        if (sep == std::string::npos) break;
-        posId = sep + 1;
-    }
-    return 1;
 }
 
 static int typephp_on_window_event(webview_t *w, int type,
@@ -145,58 +102,6 @@ static void typephp_on_tray_event(webview_t *w, const char *event_json,
     webview_emit(w, "tray_event", event_json);
 }
 
-static std::string typephp_read_small_file(const std::string &path) {
-    FILE *fp = fopen(path.c_str(), "rb");
-    if (fp == NULL) return "";
-    char buf[1024];
-    size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
-    buf[n] = '\0';
-    fclose(fp);
-    return std::string(buf, n);
-}
-
-static std::string typephp_json_string_field(const std::string &json,
-                                             const char *field) {
-    std::string key = std::string("\"") + field + "\":\"";
-    size_t start = json.find(key);
-    if (start == std::string::npos) return "";
-    start += key.size();
-    size_t end = json.find('"', start);
-    if (end == std::string::npos) return "";
-    return json.substr(start, end - start);
-}
-
-/** Watch detached worker .done markers and push async_job_done to the UI.
- *  The PHP runtime is single-threaded, so this thread only reads files and
- *  calls webview_emit(); the frontend fetches parsed results over IPC. */
-static void typephp_job_watcher_loop(webview_t *w, const std::string &dir) {
-    std::set<std::string> seen;
-    const std::string suffix = ".done";
-    while (!g_job_watcher_stop.load()) {
-        std::error_code ec;
-        if (std::filesystem::is_directory(dir, ec)) {
-            for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
-                if (g_job_watcher_stop.load()) break;
-                std::string name = entry.path().filename().string();
-                if (name.size() <= suffix.size()
-                    || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) {
-                    continue;
-                }
-                std::string id = name.substr(0, name.size() - suffix.size());
-                std::string state = typephp_read_small_file(dir + "/" + id + ".state");
-                if (state.empty() || !seen.insert(id).second) continue;
-                std::string kind = typephp_json_string_field(state, "kind");
-                std::string payload = "{\"job_id\":\"" + id
-                    + "\",\"kind\":\"" + kind + "\"}";
-                webview_emit(w, "async_job_done", payload.c_str());
-            }
-        }
-        for (int i = 0; i < 20 && !g_job_watcher_stop.load(); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        }
-    }
-}
-
 static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
                                   size_t *out_len, char **out_mime, void *userdata) {
     (void)userdata;
@@ -223,36 +128,25 @@ static int typephp_asset_provider(const char *path, unsigned char **out_bytes,
 
 Int php_webview_open(String title, String html, Int width, Int height,
                      String dispatcher) {
-    const char *single = getenv("TYPEPHP_IPC_CMD");
+    g_selftest = getenv("TYPEPHP_WEBVIEW_SELFTEST") != NULL;
+    g_selftest_passed = false;
+    const char *single = g_selftest ? NULL : getenv("TYPEPHP_IPC_CMD");
     if (single != NULL) {
         std::string res = typephp_call_dispatch(single);
+        call(getFunction(String("typephp_async_cleanup_all")), {});
         printf("IPC_SINGLE=%s\n", res.c_str());
         fflush(stdout);
         return 1;
     }
-    if (getenv("TYPEPHP_IPC_SELFTEST") != NULL) {
-        return typephp_headless_selftest();
-    }
     g_dispatcher = std::string(dispatcher.data(), dispatcher.length());
-    g_selftest = getenv("TYPEPHP_WEBVIEW_SELFTEST") != NULL;
     if (!g_selftest && !webview_single_instance_acquire("typephp-flyenv")) {
         printf("SINGLE_INSTANCE=existing\n");
         fflush(stdout);
         return 0;
     }
-    if (g_selftest) {
-        Variant report = call(getFunction(String("typephp_selftest")), {});
-        String text = report.toString();
-        printf("SELFTEST_NATIVE=%.*s\n", static_cast<int>(text.length()), text.data());
-        Variant list = call(getFunction(String("typephp_dispatch")),
-                            {String("{\"id\":2,\"cmd\":\"php_list\",\"payload\":{}}")});
-        String list_text = list.toString();
-        printf("SELFTEST_PHP_LIST=%.*s\n", static_cast<int>(list_text.length()), list_text.data());
-        fflush(stdout);
-    }
     webview_t *w = webview_create(0, NULL);
     if (w == NULL) {
-        webview_single_instance_release();
+        if (!g_selftest) webview_single_instance_release();
         return 0;
     }
     g_webview = w;
@@ -271,82 +165,34 @@ Int php_webview_open(String title, String html, Int width, Int height,
     webview_set_asset_provider(w, typephp_asset_provider, NULL);
     webview_on_event(w, typephp_on_window_event, NULL);
     webview_on_tray_event(w, typephp_on_tray_event, NULL);
-    webview_set_init_script(w, FLYENV_BRIDGE_JS);
-    webview_bind(w, FLYENV_IPC_HANDLER, typephp_dispatch_message, w);
+    webview_set_init_script(w, TYPEPHP_BRIDGE_JS);
+    webview_bind(w, TYPEPHP_IPC_HANDLER, typephp_dispatch_message, w);
     const char *envCsp = getenv("TYPEPHP_WEBVIEW_CSP");
-    if (envCsp != NULL && envCsp[0] != '\0') {
-        webview_set_csp(w, envCsp);
-    }
+    const char *policy = envCsp && *envCsp ? envCsp : g_initial_csp.c_str();
+    webview_set_csp(w, policy);
+    webview_set_html(w, html.data());
+
+    g_selftest_watchdog_stop.store(false);
     if (g_selftest) {
-        webview_set_html(w,
-            "<html><body>selftest<script>"
-            "var pollJob=function(id){return new Promise(function(resolve){var n=0;var tick=function(){"
-            "window.typephp.invoke('async_job_status',{job_id:id}).then(function(st){"
-            "if(st.state==='done'||st.state==='failed'||++n>=100){resolve(st);}else{setTimeout(tick,300);}"
-            "},function(){resolve({state:'failed'});});};tick();});};"
-            "window.addEventListener('DOMContentLoaded',function(){"
-            "window.typephp.invoke('app_info',{})"
-            ".then(function(){return window.typephp.invoke('php_list',{});})"
-            ".then(function(){return window.typephp.invoke('extension_list',{});})"
-            ".then(function(){return window.typephp.invoke('php_detail',{});})"
-            ".then(function(){return window.typephp.invoke('phpini_get',{});})"
-            ".then(function(){return window.typephp.invoke('phpini_set',"
-            "{file:'/tmp/typephp-flyenv-nonexistent.ini',key:'memory_limit',value:'256M'});})"
-            ".then(function(){return window.typephp.invoke('fpm_status',{});})"
-            ".then(function(){return window.typephp.invoke('nginx_status',{});})"
-            ".then(function(){return window.typephp.invoke('runtimes',{});})"
-            ".then(function(){return window.typephp.invoke('fpm_config_set',{file:'/tmp/typephp-flyenv-nonexistent.conf',key:'pm.max_children',value:'5'});})"
-            ".then(function(){return window.typephp.invoke('extension_detail',{name:'swoole_loader'});})"
-            ".then(function(){return window.typephp.invoke('fpm_stop',{});})"
-            ".then(function(){return window.typephp.invoke('logs',{});})"
-            ".then(function(){return window.typephp.invoke('logs',{path:'/opt/php-8.4'});})"
-            ".then(function(){return window.typephp.invoke('logs',{category:'nginx'});})"
-            ".then(function(){return window.typephp.invoke('logs',{source:'/var/log/nginx/error.log.1',lines:50});})"
-            ".then(function(){return window.typephp.invoke('fpm_status',{path:'/opt/php-8.4'});})"
-            ".then(function(){return window.typephp.invoke('docker',{});})"
-            ".then(function(){return window.typephp.invoke('systemd',{});})"
-            ".then(function(){return window.typephp.invoke('apt',{});})"
-            ".then(function(){return window.typephp.invoke('docker_start',{target:';id'});})"
-            ".then(function(){return window.typephp.invoke('service_start',{unit:'bad;id'});})"
-            ".then(function(){return window.typephp.invoke('apt_install',{package:'evil;id'});})"
-            ".then(function(){return window.typephp.invoke('apt_search',{q:'nginx'});})"
-            ".then(function(){return window.typephp.invoke('docker',{});})"
-            ".then(function(d){var t=d && d.containers && d.containers.length ? d.containers[0].name : '';"
-            "return window.typephp.invoke('docker_logs',{target:t,lines:50});})"
-            ".then(function(){return window.typephp.invoke('docker_logs',{target:';id'});})"
-            ".then(function(){return window.typephp.invoke('docker_image_remove',{image:';rm -rf /'});})"
-            ".then(function(){return window.typephp.invoke('databases',{});})"
-            ".then(function(){return window.typephp.invoke('system_settings',{});})"
-            ".then(function(){return window.typephp.invoke('db_redis_info',{});})"
-            ".then(function(){return window.typephp.invoke('db_redis_keys',{pattern:'*'});})"
-            ".then(function(){return window.typephp.invoke('db_redis_get',{key:';BAD'});})"
-            ".then(function(){return window.typephp.invoke('db_sqlite_inspect',{path:'/tmp/nope;rm -rf /'});})"
-            ".then(function(){return window.typephp.invoke('async_job_start',{kind:'package_inventory',refresh:true});})"
-            ".then(function(d){var pkgId=d.job_id;return window.typephp.invoke('async_job_start',{kind:'service_inventory',refresh:true})"
-            ".then(function(s){return [pkgId,s.job_id];});})"
-            ".then(function(ids){return pollJob(ids[0]).then(function(a){return pollJob(ids[1]).then(function(b){return {pkg:a,svc:b};});});})"
-            ".then(function(){return window.typephp.invoke('selftest_done',{});});});"
-            "</script></body></html>");
-    } else {
-        webview_set_html(w, html.data());
-    }
-    g_job_watcher_stop.store(false);
-    Variant jobDirVar = call(getFunction(String("typephp_async_job_dir")), {});
-    String jobDirStr = jobDirVar.toString();
-    std::string jobDir(jobDirStr.data(), jobDirStr.length());
-    if (!jobDir.empty()) {
-        g_job_watcher = std::thread(typephp_job_watcher_loop, w, jobDir);
+        // The document may not even run its first script (e.g. a broken init script).
+        g_selftest_watchdog = std::thread([w]() {
+            for (int i = 0; i < 800; ++i) {
+                if (g_selftest_watchdog_stop.load()) return;
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            webview_quit(w);
+        });
     }
     webview_run(w);
-    call(getFunction(String("typephp_async_cleanup_all")), {});
-    g_job_watcher_stop.store(true);
-    if (g_job_watcher.joinable()) {
-        g_job_watcher.join();
+    g_selftest_watchdog_stop.store(true);
+    if (g_selftest_watchdog.joinable()) {
+        g_selftest_watchdog.join();
     }
+    call(getFunction(String("typephp_async_cleanup_all")), {});
     webview_destroy(w);
     g_webview = NULL;
-    webview_single_instance_release();
-    return 1;
+    if (!g_selftest) webview_single_instance_release();
+    return !g_selftest || g_selftest_passed ? 1 : 0;
 }
 
 void php_webview_emit(String event, String payload_json) {
@@ -420,6 +266,7 @@ void php_webview_navigate(String url) {
 }
 
 void php_webview_set_csp(String csp) {
+    g_initial_csp.assign(csp.data(), csp.length());
     if (g_webview != NULL) {
         webview_set_csp(g_webview, csp.data());
     }

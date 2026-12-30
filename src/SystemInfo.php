@@ -193,7 +193,7 @@ function typephp_system_memory(): array
         }
     } else if (typephp_is_macos()) {
         $total = (float)typephp_sysctl_string('hw.memsize');
-        $vmStat = (string)shell_exec('vm_stat 2>/dev/null');
+        $vmStat = typephp_shell_exec('vm_stat 2>/dev/null');
         $pageSize = 4096;
         if (preg_match('/page size of (\d+) bytes/', $vmStat, $m) === 1) {
             $pageSize = (int)$m[1];
@@ -295,7 +295,7 @@ function typephp_system_disks(): array
         }
         return $items;
     }
-    $raw = trim((string)shell_exec(
+    $raw = trim(typephp_shell_exec(
         typephp_is_macos() ? 'df -P 2>/dev/null' : 'df -P -x tmpfs -x devtmpfs 2>/dev/null'
     ));
     foreach (explode("\n", $raw) as $rawLine) {
@@ -378,13 +378,13 @@ function typephp_system_network(): array
     }
     if (typephp_is_macos()) {
         $addrs = [];
-        foreach (explode("\n", (string)shell_exec('ifconfig 2>/dev/null')) as $line) {
+        foreach (explode("\n", typephp_shell_exec('ifconfig 2>/dev/null')) as $line) {
             if (preg_match('/^\s+inet\s+([0-9.]+)\s/', $line, $m) === 1 && $m[1] !== '127.0.0.1') {
                 $addrs[] = $m[1];
             }
         }
         $addresses = implode(' ', $addrs);
-        foreach (explode("\n", (string)shell_exec('netstat -ibn 2>/dev/null')) as $line) {
+        foreach (explode("\n", typephp_shell_exec('netstat -ibn 2>/dev/null')) as $line) {
             $cols = preg_split('/\s+/', trim((string)$line));
             if (!is_array($cols) || count($cols) < 10) {
                 continue;
@@ -407,7 +407,7 @@ function typephp_system_network(): array
         }
         return ['addresses' => $addresses, 'interfaces' => $items];
     }
-    $addresses = trim((string)shell_exec('hostname -I 2>/dev/null'));
+    $addresses = trim(typephp_shell_exec('hostname -I 2>/dev/null'));
     if (is_file('/proc/net/dev')) {
         foreach (explode("\n", (string)file_get_contents('/proc/net/dev')) as $raw) {
             $line = trim((string)$raw);
@@ -482,9 +482,9 @@ function typephp_system_uptime_load(): array
 }
 
 /** Collect CPU, memory, disk, network, uptime, load and OS information. */
-function typephp_cmd_system_info(): array
+function typephp_cmd_system_info(array $payload = []): array
 {
-    $static = typephp_cache_get('system_static', 3600);
+    $static = typephp_cache_get('system_static', typephp_cache_force($payload) ? -1 : 3600);
     if (count($static) === 0) {
         $static = [
             'os' => typephp_system_os(),
@@ -492,7 +492,7 @@ function typephp_cmd_system_info(): array
         ];
         typephp_cache_set('system_static', $static);
     }
-    $dynamic = typephp_cache_get('system_dynamic', 10);
+    $dynamic = typephp_cache_get('system_dynamic', typephp_cache_force($payload) ? -1 : 10);
     if (count($dynamic) === 0) {
         $dynamic = [
             'memory' => typephp_system_memory(),
@@ -519,9 +519,9 @@ function typephp_env_is_sensitive(string $name): bool
 }
 
 /** Read the AOT process environment from /proc/self/environ with secrets redacted. */
-function typephp_cmd_env_vars(): array
+function typephp_cmd_env_vars(array $payload = []): array
 {
-    $cached = typephp_cache_get('env_vars', 300);
+    $cached = typephp_cache_get('env_vars', typephp_cache_force($payload) ? -1 : 300);
     if (count($cached) > 0) {
         return $cached;
     }
@@ -533,7 +533,7 @@ function typephp_cmd_env_vars(): array
         ));
     } else if (typephp_is_macos()) {
         $separator = "\n";
-        $raw = (string)shell_exec('env 2>/dev/null');
+        $raw = typephp_shell_exec('env 2>/dev/null');
     } else {
         $separator = "\0";
         $raw = is_file('/proc/self/environ') ? (string)file_get_contents('/proc/self/environ') : '';

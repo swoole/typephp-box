@@ -109,8 +109,7 @@ function typephp_scan_log_sources(
         typephp_add_log_source($seen, $out, 'php_error', 'php', 'PHP Error Log', $install->path . '/logs/php_errors.log');
     }
 
-    $masters = std::map<string, int>();
-    $fpm = typephp_probe_fpm($install, $masters, false);
+    $fpm = typephp_probe_fpm($install, [], false);
     $confDir = dirname((string)$fpm->confPath);
     $poolDir = dirname((string)$fpm->poolConfPath);
     $fpmError = typephp_ini_last_value($fpm->confPath, 'error_log');
@@ -136,12 +135,11 @@ function typephp_scan_log_sources(
 /** Discover nginx error and access logs from nginx.conf and its includes. */
 function typephp_scan_nginx_log_sources(
     std::map<string, int> $seen,
-    NginxStatus $nginx,
+    string $mainConf,
     std::vector<LogSource> $out
 ): void {
-    $configs = std::vector<string>();
-    $mainConf = $nginx->confPath;
     if ($mainConf !== '' && is_file($mainConf)) {
+        $configs = std::vector<string>();
         $configs[] = $mainConf;
         $confDir = dirname($mainConf);
         foreach (explode("\n", (string)file_get_contents($mainConf)) as $rawLine) {
@@ -159,29 +157,31 @@ function typephp_scan_nginx_log_sources(
                 }
             }
         }
-    }
-    foreach ($configs as $configFile) {
-        $conf = (string)$configFile;
-        $dir = dirname($conf);
-        foreach (explode("\n", (string)file_get_contents($conf)) as $rawLine) {
-            $key = '';
-            $value = '';
-            if (!typephp_nginx_directive((string)$rawLine, $key, $value)) {
-                continue;
-            }
-            if ($key === 'error_log') {
-                if (strcasecmp($value, 'syslog') !== 0 && strcasecmp($value, 'stderr') !== 0) {
-                    typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log',
-                        typephp_resolve_log_path($dir, $value));
+        foreach ($configs as $configFile) {
+            typephp_job_checkpoint();
+            $conf = (string)$configFile;
+            $dir = dirname($conf);
+            foreach (explode("\n", (string)file_get_contents($conf)) as $rawLine) {
+                $key = '';
+                $value = '';
+                if (!typephp_nginx_directive((string)$rawLine, $key, $value)) {
+                    continue;
                 }
-            } elseif ($key === 'access_log') {
-                if (strcasecmp($value, 'off') !== 0) {
-                    typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log',
-                        typephp_resolve_log_path($dir, $value));
+                if ($key === 'error_log') {
+                    if (strcasecmp($value, 'syslog') !== 0 && strcasecmp($value, 'stderr') !== 0) {
+                        typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log',
+                            typephp_resolve_log_path($dir, $value));
+                    }
+                } elseif ($key === 'access_log') {
+                    if (strcasecmp($value, 'off') !== 0) {
+                        typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log',
+                            typephp_resolve_log_path($dir, $value));
+                    }
                 }
             }
         }
     }
+    if (typephp_is_selftest()) return;
     typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/var/log/nginx/error.log');
     typephp_add_log_source($seen, $out, 'nginx_access', 'nginx', 'Nginx Access Log', '/var/log/nginx/access.log');
     typephp_add_log_source($seen, $out, 'nginx_error', 'nginx', 'Nginx Error Log', '/usr/local/nginx/logs/error.log');
@@ -200,6 +200,16 @@ function typephp_scan_nginx_log_sources(
     }
 }
 
+#[Native]
+function typephp_log_sources(PhpInstallation $install, string $nginxConf): std::vector<LogSource>
+{
+    $seen = std::map<string, int>();
+    $sources = std::vector<LogSource>();
+    typephp_scan_log_sources($seen, $install, $sources);
+    typephp_scan_nginx_log_sources($seen, $nginxConf, $sources);
+    return $sources;
+}
+
 /** Read the last N lines of a discovered log file. */
 function typephp_read_log_tail(string $path, int $lines): string
 {
@@ -212,25 +222,14 @@ function typephp_read_log_tail(string $path, int $lines): string
             . ' -Tail ' . $count . ' -ErrorAction SilentlyContinue';
         return (string)preg_replace('/\r/', '', typephp_ps_run($ps));
     }
-    return (string)shell_exec('tail -n ' . $count . ' ' . escapeshellarg($path) . ' 2>/dev/null');
+    return typephp_shell_exec('tail -n ' . $count . ' ' . escapeshellarg($path) . ' 2>/dev/null');
 }
 
 function typephp_cmd_logs(array $payload): array
 {
-    $installs = std::vector<PhpInstallation>();
-    typephp_scan_php_installs($installs);
-    $install = typephp_cmd_install_target($installs, $payload);
-    if ($install === null) {
-        return ['error' => 'PHP installation not found'];
+    if (typephp_is_selftest()) {
+        return ['sources' => [], 'content' => ''];
     }
-    $seen = std::map<string, int>();
-    $sources = std::vector<LogSource>();
-    typephp_scan_log_sources($seen, $install, $sources);
-    $nginxMasters = std::map<string, int>();
-    typephp_scan_nginx_processes($nginxMasters);
-    $nginx = typephp_probe_nginx($nginxMasters, false);
-    typephp_scan_nginx_log_sources($seen, $nginx, $sources);
-
     $selected = isset($payload['source']) ? (string)$payload['source'] : '';
     $category = isset($payload['category']) ? (string)$payload['category'] : '';
     $lines = isset($payload['lines']) ? (int)$payload['lines'] : 200;
@@ -239,6 +238,15 @@ function typephp_cmd_logs(array $payload): array
     if (count($cached) > 0) {
         return $cached;
     }
+    $installs = typephp_scan_php_installs();
+    $install = typephp_cmd_install_target($installs, $payload);
+    if ($install === null) {
+        return ['error' => 'PHP installation not found'];
+    }
+    $nginxMasters = std::map<string, int>();
+    typephp_scan_nginx_processes($nginxMasters);
+    $nginx = typephp_probe_nginx($nginxMasters, false);
+    $sources = typephp_log_sources($install, $nginx->confPath);
     $selectedPath = '';
     $items = [];
     foreach ($sources as $src) {

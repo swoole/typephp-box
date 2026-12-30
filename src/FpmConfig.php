@@ -1,33 +1,8 @@
 <?php
 
-/** One directive discovered in php-fpm.conf or a pool conf. */
-#[Native]
-final class FpmConfigEntry
-{
-    public string $key = '';
-    public string $value = '';
-    public bool $active = false;
-    public string $source = '';
-    public int $line = 0;
-
-    /** Convert to a Zend array only at the JSON IPC boundary. */
-    public function toPayload(): array
-    {
-        return [
-            'key' => $this->key,
-            'value' => $this->value,
-            'active' => $this->active,
-            'source' => $this->source,
-            'line' => $this->line,
-        ];
-    }
-}
-
 /** Collect php-fpm.conf, pool conf and include files for one installation. */
-function typephp_fpm_config_files(PhpInstallation $install): std::vector<string>
+function typephp_fpm_config_files(PhpInstallation $install, FpmStatus $status): std::vector<string>
 {
-    $masters = std::map<string, int>();
-    $status = typephp_probe_fpm($install, $masters, false);
     $files = std::vector<string>();
     $seen = std::map<string, int>();
     $candidates = std::vector<string>();
@@ -61,36 +36,6 @@ function typephp_fpm_config_files(PhpInstallation $install): std::vector<string>
         }
     }
     return $files;
-}
-
-/** Effective FPM directives for the selected installation (last definition wins). */
-function typephp_scan_fpm_config(PhpInstallation $install, std::vector<FpmConfigEntry> $out): void
-{
-    $entries = std::map<string, FpmConfigEntry>();
-    foreach (typephp_fpm_config_files($install) as $rawFile) {
-        $file = (string)$rawFile;
-        $lines = explode("\n", (string)file_get_contents($file));
-        $lineNo = 0;
-        foreach ($lines as $raw) {
-            $lineNo++;
-            $key = '';
-            $value = '';
-            $active = false;
-            if (!typephp_parse_ini_line((string)$raw, $key, $value, $active)) {
-                continue;
-            }
-            $entry = new FpmConfigEntry();
-            $entry->key = $key;
-            $entry->value = $value;
-            $entry->active = $active;
-            $entry->source = $file;
-            $entry->line = $lineNo;
-            $entries[$key] = $entry;
-        }
-    }
-    foreach ($entries as $entry) {
-        $out[] = $entry;
-    }
 }
 
 function typephp_valid_fpm_key(string $key): bool

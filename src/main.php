@@ -10,9 +10,14 @@ function typephp_icon_url(string $name): string
 
 function main(): void
 {
-    // Detached cache-warmup child launched after the GUI is up. Never opens a WebView.
-    if (getenv('TYPEPHP_FLYENV_WARMUP') === '1') {
-        typephp_preload_cache();
+    if (getenv('TYPEPHP_RELEASE_INFO') === '1') {
+        echo (string)json_encode(typephp_release_info()) . "\n";
+        return;
+    }
+    if (typephp_is_selftest()) {
+        if (!typephp_run_selftests()) {
+            exit(1);
+        }
         return;
     }
     $nav = new Navigation();
@@ -89,8 +94,6 @@ function main(): void
             }
         }
     }
-    // Static cache warmup runs in a detached child started by the UI; doing it
-    // here would block the WebView window from appearing for several seconds.
     webview_set_csp(typephp_default_csp());
-    webview_open('TypePHP FlyEnv', $html, $width, $height, 'typephp_dispatch');
+    webview_open(typephp_release_name(), $html, $width, $height, 'typephp_dispatch');
 }
